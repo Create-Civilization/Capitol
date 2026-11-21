@@ -423,9 +423,12 @@ public class ProtectionManager {
 		return getSubClaimAt(level, new BlockPos(pos.getMiddleBlockX(), 64, pos.getMiddleBlockZ()));
 	}
 
-	// sub-claim owner has full access; teammates use the sub-claim's member bits; outsiders are denied
+	// the owner has full access; a per-player override is exact and outranks both the sub-claim's
+	// member bits and the team; otherwise teammates use the sub-claim's bits and outsiders are denied
 	private static Result resolveSubClaimPermission(Player player, Permission permission, SubClaim subClaim) {
 		if (player.getUUID().equals(subClaim.ownerUuid())) return Result.ALLOW;
+		Long override = database().getSubClaimPlayerPermission(subClaim.id(), player.getUUID());
+		if (override != null) return permission.hasPermission(override) ? Result.ALLOW : Result.DENY;
 		Team team = database().getPlayerTeam(player);
 		if (team == null || !team.getId().equals(subClaim.teamId())) return Result.DENY;
 		return permission.hasPermission(subClaim.permissions()) ? Result.ALLOW : Result.DENY;

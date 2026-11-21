@@ -3,10 +3,12 @@ package com.createcivilization.capitol.common.managers;
 import com.createcivilization.capitol.common.config.CapitolConfig;
 import com.createcivilization.capitol.common.data.Permission;
 import com.createcivilization.capitol.common.data.SubClaim;
+import com.createcivilization.capitol.common.data.SubClaimPlayerPermission;
 import com.createcivilization.capitol.common.data.SubClaimProtection;
 import com.createcivilization.capitol.common.data.SubClaimSummary;
 import com.createcivilization.capitol.common.data.Team;
 import com.createcivilization.capitol.common.modules.database.CapitolDatabase;
+import com.createcivilization.capitol.common.networking.packets.S2CSubClaimDetail;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimRemove;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.server.MinecraftServer;
@@ -17,7 +19,10 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -120,9 +125,56 @@ public final class SubClaimManager {
 		return RoleManager.Check.allow();
 	}
 
+	// The sub-claim's editable state for the detail panel: the bits its team-mates share + every player whose own set overrides them.
+
+	public static S2CSubClaimDetail detail(SubClaim subClaim) {
+		List<SubClaimPlayerPermission> players = new ArrayList<>();
+		for (Map.Entry<UUID, Long> entry : db().getSubClaimPlayerPermissions(subClaim.id()).entrySet()) {
+			players.add(new SubClaimPlayerPermission(entry.getKey(), nameOr(entry.getKey()), entry.getValue()));
+		}
+		players.sort(Comparator.comparing(row -> row.name().toLowerCase(Locale.ROOT)));
+		return new S2CSubClaimDetail(subClaim.id(), subClaim.permissions(), players);
+	}
+
+	// Overwrites one player's custom set on a sub-claim.
+
+	public static RoleManager.Check setPlayerPermission(Player actor, Team team, SubClaim subClaim,
+													  @Nullable UUID target, long permissions) {
+		RoleManager.Check allowed = canManage(actor, team, subClaim);
+		if (!allowed.ok()) return allowed;
+		if (target == null || db().getSubClaimPlayerPermission(subClaim.id(), target) == null)
+			return RoleManager.Check.deny("commands.capitol.subclaim.player_not_found");
+		db().setSubClaimPlayerPermission(subClaim.id(), target, permissions & PERMISSION_MASK);
+		return RoleManager.Check.allow();
+	}
+
+	// Adds a player to a sub-claim's override list by name
+	public static RoleManager.Check addPlayer(Player actor, Team team, SubClaim subClaim, @Nullable String username) {
+		RoleManager.Check allowed = canManage(actor, team, subClaim);
+		if (!allowed.ok()) return allowed;
+		String name = username == null ? "" : username.trim();
+		if (name.isEmpty()) return RoleManager.Check.deny("commands.capitol.subclaim.player_not_found");
+		UUID target = lookupUuid(name);
+		if (target == null) return RoleManager.Check.deny("commands.capitol.subclaim.player_unknown", name);
+		if (target.equals(subClaim.ownerUuid())) return RoleManager.Check.deny("commands.capitol.subclaim.player_is_owner");
+		if (db().getSubClaimPlayerPermission(subClaim.id(), target) != null)
+			return RoleManager.Check.deny("commands.capitol.subclaim.player_exists", name);
+		db().setSubClaimPlayerPermission(subClaim.id(), target, subClaim.permissions() & PERMISSION_MASK);
+		return RoleManager.Check.allow();
+	}
+
+	// Drops a player's override, so they fall back to the sub-claim's shared bits
+	public static RoleManager.Check removePlayer(Player actor, Team team, SubClaim subClaim, @Nullable UUID target) {
+		RoleManager.Check allowed = canManage(actor, team, subClaim);
+		if (!allowed.ok()) return allowed;
+		if (target == null || db().getSubClaimPlayerPermission(subClaim.id(), target) == null)
+			return RoleManager.Check.deny("commands.capitol.subclaim.player_not_found");
+		db().removeSubClaimPlayerPermission(subClaim.id(), target);
+		return RoleManager.Check.allow();
+	}
+
 	// One page of the directory. {@code all} only takes effect with {@code VIEW_ALL_SUB_CLAIMS} (or as an op/team owner); otherwise the viewer is scoped to their own sub-claims.
 	// MAY CHANGE THIS LATER
-
 	public static List<SubClaimSummary> buildPage(Player viewer, Team team, int page, boolean all,
 												  @Nullable UUID ownerFilter, @Nullable String query) {
 		UUID scopedOwner = ownerFilter;
@@ -160,6 +212,22 @@ public final class SubClaimManager {
 		ServerPlayer online = server.getPlayerList().getPlayer(uuid);
 		if (online != null) return online.getName().getString();
 		return server.getProfileCache().get(uuid).map(GameProfile::getName).orElse(null);
+	}
+
+	// A player's name for the lists falling back to a dash when the server has never seen them.
+	private static String nameOr(UUID uuid) {
+		String name = playerName(uuid);
+		return name == null ? "?" : name;
+	}
+
+	// Resolves a typed username to a UUID, from the player list first and the profile cache after.
+	@Nullable
+	private static UUID lookupUuid(String username) {
+		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+		if (server == null) return null;
+		ServerPlayer online = server.getPlayerList().getPlayerByName(username);
+		if (online != null) return online.getUUID();
+		return server.getProfileCache().get(username).map(GameProfile::getId).orElse(null);
 	}
 
 	private static void notifyOwner(@Nullable UUID owner, String key, Object... args) {

@@ -1,5 +1,6 @@
 package com.createcivilization.capitol.client.networking;
 
+import com.createcivilization.capitol.common.networking.packets.S2CSubClaimDetail;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimsPage;
 import org.jetbrains.annotations.Nullable;
 
@@ -16,6 +17,10 @@ public class ClientSubClaimCache {
 	@Nullable
 	private static S2CSubClaimsPage lastPage;
 
+	// the last sub-claim detail the server sent, for the open sub-claim panel
+	@Nullable
+	private static S2CSubClaimDetail lastDetail;
+
 	@Nullable
 	public static S2CSubClaimsPage lastPage() {
 		return lastPage;
@@ -23,6 +28,15 @@ public class ClientSubClaimCache {
 
 	public static void setPage(S2CSubClaimsPage page) {
 		lastPage = page;
+	}
+
+	@Nullable
+	public static S2CSubClaimDetail lastDetail() {
+		return lastDetail;
+	}
+
+	public static void setDetail(S2CSubClaimDetail detail) {
+		lastDetail = detail;
 	}
 
 	public static void add(UUID id, SubClaimRenderData data) {
@@ -36,5 +50,6 @@ public class ClientSubClaimCache {
 	public static void clear() {
 		subclaims.clear();
 		lastPage = null;
+		lastDetail = null;
 	}
 }

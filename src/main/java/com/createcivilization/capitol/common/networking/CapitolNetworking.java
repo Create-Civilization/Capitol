@@ -47,7 +47,12 @@ import com.createcivilization.capitol.common.networking.packets.C2SRenameSubClai
 import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimPermissions;
 import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimProtections;
 import com.createcivilization.capitol.common.networking.packets.C2SRequestSubClaims;
+import com.createcivilization.capitol.common.networking.packets.C2SRequestSubClaimDetail;
+import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimPlayerPermission;
+import com.createcivilization.capitol.common.networking.packets.C2SAddSubClaimPlayer;
+import com.createcivilization.capitol.common.networking.packets.C2SRemoveSubClaimPlayer;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimsPage;
+import com.createcivilization.capitol.common.networking.packets.S2CSubClaimDetail;
 import com.createcivilization.capitol.common.networking.packets.C2SEditTeam;
 import com.createcivilization.capitol.common.networking.packets.C2SRequestTeamDirectory;
 import com.createcivilization.capitol.common.networking.packets.C2SRevokeInvite;
@@ -73,7 +78,7 @@ public class CapitolNetworking {
 
 	@SubscribeEvent
 	public static void register(final RegisterPayloadHandlersEvent event) {
-		final PayloadRegistrar registrar = event.registrar("6");
+		final PayloadRegistrar registrar = event.registrar("7");
 
 		registrar.playToClient(
 			S2CChunkData.TYPE,
@@ -449,6 +454,36 @@ public class CapitolNetworking {
 			C2SDeleteSubTab.TYPE,
 			C2SDeleteSubTab.STREAM_CODEC,
 			new MainThreadPayloadHandler<>(ServerPayloadHandler::handleDeleteSubTab)
+		);
+
+		registrar.playToServer(
+			C2SRequestSubClaimDetail.TYPE,
+			C2SRequestSubClaimDetail.STREAM_CODEC,
+			new MainThreadPayloadHandler<>(ServerPayloadHandler::handleRequestSubClaimDetail)
+		);
+
+		registrar.playToServer(
+			C2SSetSubClaimPlayerPermission.TYPE,
+			C2SSetSubClaimPlayerPermission.STREAM_CODEC,
+			new MainThreadPayloadHandler<>(ServerPayloadHandler::handleSetSubClaimPlayerPermission)
+		);
+
+		registrar.playToServer(
+			C2SAddSubClaimPlayer.TYPE,
+			C2SAddSubClaimPlayer.STREAM_CODEC,
+			new MainThreadPayloadHandler<>(ServerPayloadHandler::handleAddSubClaimPlayer)
+		);
+
+		registrar.playToServer(
+			C2SRemoveSubClaimPlayer.TYPE,
+			C2SRemoveSubClaimPlayer.STREAM_CODEC,
+			new MainThreadPayloadHandler<>(ServerPayloadHandler::handleRemoveSubClaimPlayer)
+		);
+
+		registrar.playToClient(
+			S2CSubClaimDetail.TYPE,
+			S2CSubClaimDetail.STREAM_CODEC,
+			new MainThreadPayloadHandler<>(ClientPayloadHandler::subClaimDetailHandler)
 		);
 	}
 

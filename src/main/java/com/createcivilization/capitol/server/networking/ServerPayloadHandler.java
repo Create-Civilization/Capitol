@@ -40,6 +40,10 @@ import com.createcivilization.capitol.common.networking.packets.C2SRenameSubClai
 import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimPermissions;
 import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimProtections;
 import com.createcivilization.capitol.common.networking.packets.C2SRequestSubClaims;
+import com.createcivilization.capitol.common.networking.packets.C2SRequestSubClaimDetail;
+import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimPlayerPermission;
+import com.createcivilization.capitol.common.networking.packets.C2SAddSubClaimPlayer;
+import com.createcivilization.capitol.common.networking.packets.C2SRemoveSubClaimPlayer;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimsPage;
 import com.createcivilization.capitol.common.networking.packets.C2SEditTeam;
 import com.createcivilization.capitol.common.networking.packets.C2SRequestTeamDirectory;
@@ -1067,7 +1071,9 @@ public class ServerPayloadHandler {
 			return;
 		}
 		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
-		sendAction(player, SubClaimManager.setPermissions(player, team, subClaim, request.permissions()));
+		RoleManager.Check check = SubClaimManager.setPermissions(player, team, subClaim, request.permissions());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
 	}
 
 	public static void handleSetSubClaimProtections(final C2SSetSubClaimProtections request, final IPayloadContext context) {
@@ -1078,7 +1084,72 @@ public class ServerPayloadHandler {
 			return;
 		}
 		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
-		sendAction(player, SubClaimManager.setProtections(player, team, subClaim, request.protections()));
+		RoleManager.Check check = SubClaimManager.setProtections(player, team, subClaim, request.protections());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
+	}
+
+	//sub-claim detail: the shared bits plus every per-player override
+
+	// Sends player a sub-claim's permission state; done on request and after every change.
+	private static void pushSubClaimDetail(Player player, @Nullable SubClaim subClaim) {
+		if (subClaim == null) return;
+		PacketDistributor.sendToPlayer((ServerPlayer) player, SubClaimManager.detail(subClaim));
+	}
+
+	public static void handleRequestSubClaimDetail(final C2SRequestSubClaimDetail request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		// the panel only opens on a row the viewer was already sent, but a forged id must not read across teams
+		if (subClaim == null || !subClaim.teamId().equals(team.getId())) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subclaim.not_found"));
+			return;
+		}
+		pushSubClaimDetail(player, subClaim);
+	}
+
+	public static void handleSetSubClaimPlayerPermission(final C2SSetSubClaimPlayerPermission request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		RoleManager.Check check = SubClaimManager.setPlayerPermission(player, team, subClaim, request.player(), request.permissions());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
+	}
+
+	public static void handleAddSubClaimPlayer(final C2SAddSubClaimPlayer request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		RoleManager.Check check = SubClaimManager.addPlayer(player, team, subClaim, request.username());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
+	}
+
+	public static void handleRemoveSubClaimPlayer(final C2SRemoveSubClaimPlayer request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		RoleManager.Check check = SubClaimManager.removePlayer(player, team, subClaim, request.player());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
 	}
 
 	public static void handleRequestSubClaims(final C2SRequestSubClaims request, final IPayloadContext context) {

@@ -2901,6 +2901,65 @@ public class CapitolDatabase extends Database {
 		}
 	}
 
+	// one player's custom permission bits on a sub-claim, or null when they carry no override
+	@Nullable
+	public Long getSubClaimPlayerPermission(UUID subClaimId, UUID playerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT permissions FROM sub_claim_player_permissions WHERE sub_claim_id = ? AND player_uuid = ?")) {
+			ps.setString(1, subClaimId.toString());
+			ps.setString(2, playerUuid.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getLong("permissions") : null;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting a sub-claim player permission from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// every per-player override on one sub-claim, keyed by player
+	public Map<UUID, Long> getSubClaimPlayerPermissions(UUID subClaimId) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT player_uuid, permissions FROM sub_claim_player_permissions WHERE sub_claim_id = ?")) {
+			ps.setString(1, subClaimId.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				Map<UUID, Long> overrides = new LinkedHashMap<>();
+				while (rs.next()) overrides.put(UUID.fromString(rs.getString("player_uuid")), rs.getLong("permissions"));
+				return overrides;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting sub-claim player permissions from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// add or overwrite one player's override on a sub-claim
+	public void setSubClaimPlayerPermission(UUID subClaimId, UUID playerUuid, long permissions) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"INSERT OR REPLACE INTO sub_claim_player_permissions (sub_claim_id, player_uuid, permissions) VALUES (?, ?, ?)")) {
+			ps.setString(1, subClaimId.toString());
+			ps.setString(2, playerUuid.toString());
+			ps.setLong(3, permissions);
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while setting a sub-claim player permission in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// drop one player's override, so they fall back to the sub-claim's shared bits
+	public void removeSubClaimPlayerPermission(UUID subClaimId, UUID playerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"DELETE FROM sub_claim_player_permissions WHERE sub_claim_id = ? AND player_uuid = ?")) {
+			ps.setString(1, subClaimId.toString());
+			ps.setString(2, playerUuid.toString());
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while removing a sub-claim player permission from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
 	// overwrite the sub-claim's protection bitfield
 	public void setSubClaimProtections(UUID subClaimId, long protections) {
 		try (PreparedStatement ps = getConnection().prepareStatement(

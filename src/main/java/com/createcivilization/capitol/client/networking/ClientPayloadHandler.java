@@ -15,6 +15,7 @@ import com.createcivilization.capitol.common.networking.packets.S2CSyncWars;
 import com.createcivilization.capitol.common.networking.packets.S2CInboxPage;
 import com.createcivilization.capitol.common.networking.packets.S2CMailBody;
 import com.createcivilization.capitol.common.networking.packets.S2CMailUnread;
+import com.createcivilization.capitol.common.networking.packets.S2CSubClaimDetail;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimsPage;
 import com.createcivilization.capitol.common.networking.packets.S2CTeamDirectory;
 import com.createcivilization.capitol.common.networking.packets.S2COpenManagerBook;
@@ -94,6 +95,10 @@ public class ClientPayloadHandler {
 
 	public static void subClaimsPageHandler(final S2CSubClaimsPage payload, final IPayloadContext context) {
 		ClientSubClaimCache.setPage(payload);
+	}
+
+	public static void subClaimDetailHandler(final S2CSubClaimDetail payload, final IPayloadContext context) {
+		ClientSubClaimCache.setDetail(payload);
 	}
 
 	public static void teamDirectoryHandler(final S2CTeamDirectory payload, final IPayloadContext context) {
