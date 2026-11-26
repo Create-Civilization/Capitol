@@ -2,11 +2,9 @@ package com.createcivilization.capitol.server.commands.team;
 
 import com.createcivilization.capitol.common.data.Permission;
 import com.createcivilization.capitol.common.data.Team;
-import com.createcivilization.capitol.common.data.TeamMember;
 import com.createcivilization.capitol.common.data.TeamRole;
 import com.createcivilization.capitol.common.managers.DatabaseManager;
 import com.createcivilization.capitol.common.managers.RoleManager;
-import com.createcivilization.capitol.common.modules.database.CapitolDatabase;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -19,9 +17,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.players.GameProfileCache;
 import net.minecraft.world.entity.player.Player;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -56,15 +54,14 @@ class TeamRoleCommand {
 						.then(Commands.literal("down").executes(context -> moveRole(context, -1))))
 					.then(Commands.literal("list").executes(TeamRoleCommand::viewRolePermList))
 					.then(Commands.literal("delete").executes(TeamRoleCommand::deleteRole))))
+			// names are space separated, so a few players can get a role in one line
 			.then(Commands.literal("assign")
 				.then(roleArg()
-					.then(Commands.argument("player", StringArgumentType.string())
-						.suggests(TeamRoleCommand::suggestMembers)
+					.then(Commands.argument("players", StringArgumentType.greedyString())
 						.executes(TeamRoleCommand::assignRole))))
 			.then(Commands.literal("unassign")
 				.then(roleArg()
-					.then(Commands.argument("player", StringArgumentType.string())
-						.suggests(TeamRoleCommand::suggestMembers)
+					.then(Commands.argument("players", StringArgumentType.greedyString())
 						.executes(TeamRoleCommand::unassignRole))))
 			.then(Commands.literal("members")
 				.then(roleArg().executes(TeamRoleCommand::viewRoleMembers)));
@@ -80,19 +77,6 @@ class TeamRoleCommand {
 				for (TeamRole role : DatabaseManager.database.getTeamRoles(team)) builder.suggest(role.name());
 				return builder.buildFuture();
 			});
-	}
-
-	private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestMembers(
-		CommandContext<CommandSourceStack> context,
-		com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
-		CapitolDatabase database = DatabaseManager.database;
-		Team team = database.getPlayerTeam(context.getSource().getPlayer());
-		if (team == null) return builder.buildFuture();
-		GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
-		for (TeamMember member : database.getTeamMembers(team)) {
-			profileCache.get(member.playerUUID()).ifPresent(profile -> builder.suggest(profile.getName()));
-		}
-		return builder.buildFuture();
 	}
 
 	private static int createRole(CommandContext<CommandSourceStack> context) {
@@ -239,18 +223,7 @@ class TeamRoleCommand {
 
 		TeamRole role = resolveRole(context, team, player);
 		if (role == null) return 0;
-
-		GameProfile target = resolveTarget(context);
-		if (target == null) return 0;
-
-		RoleManager.Check result = RoleManager.assignRole(player, team, role, target.getId());
-		if (!result.ok()) return fail(context, result);
-
-		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.role.assign.success",
-			Component.literal(target.getName()).withStyle(ChatFormatting.WHITE),
-			Component.literal(role.name()).withStyle(ChatFormatting.AQUA))
-			.withStyle(ChatFormatting.GRAY), true);
-		return 1;
+		return applyRole(context, player, team, role, true);
 	}
 
 	private static int unassignRole(CommandContext<CommandSourceStack> context) {
@@ -260,18 +233,57 @@ class TeamRoleCommand {
 
 		TeamRole role = resolveRole(context, team, player);
 		if (role == null) return 0;
+		return applyRole(context, player, team, role, false);
+	}
 
-		GameProfile target = resolveTarget(context);
-		if (target == null) return 0;
+	// the role and the names after it, each name is checked on its own
+	private static int applyRole(CommandContext<CommandSourceStack> context, ServerPlayer actor, Team team,
+								 TeamRole role, boolean add) {
+		List<String> names = requestedPlayers(context);
+		if (names.isEmpty()) return failCommand(context, "commands.capitol.team.role.assign.no_players");
 
-		RoleManager.Check result = RoleManager.unassignRole(player, team, role, target.getId());
-		if (!result.ok()) return fail(context, result);
+		int changed = 0;
+		for (String name : names) {
+			Optional<GameProfile> profile = context.getSource().getServer().getProfileCache().get(name);
+			if (profile.isEmpty()) {
+				failCommand(context, "commands.capitol.no_player_found", name);
+				continue;
+			}
+			RoleManager.Check result = add
+				? RoleManager.assignRole(actor, team, role, profile.get().getId())
+				: RoleManager.unassignRole(actor, team, role, profile.get().getId());
+			if (!result.ok()) {
+				failCommand(context, result.langKey(), result.args());
+				continue;
+			}
+			changed++;
+			context.getSource().sendSuccess(() -> Component.translatable(add
+					? "commands.capitol.team.role.assign.success"
+					: "commands.capitol.team.role.unassign.success",
+				Component.literal(profile.get().getName()).withStyle(ChatFormatting.WHITE),
+				Component.literal(role.name()).withStyle(ChatFormatting.AQUA))
+				.withStyle(ChatFormatting.GRAY), false);
+		}
+		if (changed > 0) {
+			int total = changed;
+			context.getSource().sendSuccess(() -> Component.translatable(add
+					? "commands.capitol.team.role.assign.summary"
+					: "commands.capitol.team.role.unassign.summary",
+				total, Component.literal(role.name()).withStyle(ChatFormatting.AQUA))
+				.withStyle(ChatFormatting.GRAY), true);
+		}
+		return changed;
+	}
 
-		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.role.unassign.success",
-			Component.literal(target.getName()).withStyle(ChatFormatting.WHITE),
-			Component.literal(role.name()).withStyle(ChatFormatting.AQUA))
-			.withStyle(ChatFormatting.GRAY), true);
-		return 1;
+	// the names after the role, split on spaces
+	private static List<String> requestedPlayers(CommandContext<CommandSourceStack> context) {
+		String raw = StringArgumentType.getString(context, "players").trim();
+		List<String> names = new ArrayList<>();
+		if (raw.isEmpty()) return names;
+		for (String name : raw.split("\\s+")) {
+			if (!name.isBlank()) names.add(name);
+		}
+		return names;
 	}
 
 	private static int viewRoleMembers(CommandContext<CommandSourceStack> context) {
@@ -288,10 +300,17 @@ class TeamRoleCommand {
 				.withStyle(ChatFormatting.GRAY), false);
 			return 1;
 		}
+		// clicking a name takes the role off that member
 		for (java.util.UUID memberId : members) {
 			String name = context.getSource().getServer().getProfileCache().get(memberId)
 				.map(GameProfile::getName).orElse("Unknown");
-			context.getSource().sendSuccess(() -> Component.literal(name).withStyle(ChatFormatting.WHITE), false);
+			Component line = Component.literal(name).withStyle(style -> style
+				.withColor(ChatFormatting.WHITE)
+				.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,
+					"/capitol team role unassign \"" + role.name() + "\" " + name))
+				.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+					Component.translatable("commands.capitol.team.role.members.hover"))));
+			context.getSource().sendSuccess(() -> line, false);
 		}
 		return 1;
 	}
@@ -339,16 +358,6 @@ class TeamRoleCommand {
 			return null;
 		}
 		return role;
-	}
-
-	private static GameProfile resolveTarget(CommandContext<CommandSourceStack> context) {
-		String name = StringArgumentType.getString(context, "player");
-		Optional<GameProfile> profile = context.getSource().getServer().getProfileCache().get(name);
-		if (profile.isEmpty()) {
-			failCommand(context, "commands.capitol.no_player_found", name);
-			return null;
-		}
-		return profile.get();
 	}
 
 	private static Integer parseColor(String input) {

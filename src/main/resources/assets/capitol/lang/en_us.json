@@ -208,6 +208,10 @@
 	"commands.capitol.team.role.members.empty": "No members have that role",
 
 	"commands.capitol.team.role.assign.no_permission": "You do not have permission to assign roles",
+	"commands.capitol.team.role.assign.no_players": "Name at least one player",
+	"commands.capitol.team.role.assign.summary": "Gave %s player(s) the role %s",
+	"commands.capitol.team.role.unassign.summary": "%s player(s) no longer have the role %s",
+	"commands.capitol.team.role.members.hover": "Click to remove this role",
 	"commands.capitol.team.role.assign.owner": "You cannot assign the owner role.",
 	"commands.capitol.team.role.assign.success": "Assigned %s the role %s",
 
