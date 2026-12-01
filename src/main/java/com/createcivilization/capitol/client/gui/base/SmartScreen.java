@@ -109,6 +109,13 @@ public abstract class SmartScreen extends Screen {
 	}
 
 	@Override
+	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		// a held press keeps its own widget, so a bar can follow the cursor it was grabbed by
+		if (button == 0 && lastClick != null) lastClick.drag((int) mouseX, (int) mouseY);
+		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+	}
+
+	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		interactableList.forEach(interactable -> interactable.input(keyCode, scanCode, modifiers));
 		return super.keyPressed(keyCode, scanCode, modifiers);

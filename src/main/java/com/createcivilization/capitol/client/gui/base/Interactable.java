@@ -31,6 +31,10 @@ public interface Interactable {
 	default void clickRelease(int x, int y) {
 		if (isHidden()) return;
 	}
+	// A left button held after a press here moved to (x, y); only widgets that track a drag need it
+	default void drag(int x, int y) {
+		if (isHidden()) return;
+	}
 	default void hovered(int x, int y) {
 		if (isHidden()) return;
 	}
@@ -229,6 +233,12 @@ public interface Interactable {
 			if (lastClick == null) return;
 			lastClick.clickRelease(x, y);
 			lastClick = null;
+		}
+
+		@Override
+		public void drag(int x, int y) {
+			if (lastClick == null) return;
+			lastClick.drag(x, y);
 		}
 
 		Interactable lastHover;

@@ -15,10 +15,11 @@ Creation is validated entirely server-side in `ServerPayloadHandler.handleCreate
 - The player must be in a team with the `CLAIM_SUB_CLAIMS` permission; corners are normalised and the dimension must match the player's current dimension
 - Every chunk the box touches must be claimed by the player's own team (sub-claims can't spill into wilderness or other teams)
 - The box may not overlap any other sub-claim in that dimension, and a player can't reuse one of their own names (case-insensitive)
-- New sub-claims start with **all** permissions and **all** protections enabled, owned by the creating player
+- New sub-claims start with the baseline member permissions narrowed to the land ones (**all** protections enabled), owned by the creating player
 
 ### Permissions & Protections
 - Sub-claim access uses its own `permissions` bitfield: the owner always passes, everyone else is checked against the bits (`ProtectionManager.resolveSubClaimPermission`)
+- A sub-claim only gives land permissions (block, entity, item, redstone, portal). A player added to the sub-claim's list gets their own set of those same permissions
 - `SubClaimProtection` is a separate bitfield toggled per sub-claim: `EXPLOSION`, `MOB_GRIEFING`, `FIRE`, `PISTON`, `FLUID_FLOW`, `CROP_TRAMPLING` (all enabled by default). See permissions.md
 
 ### Lifecycle

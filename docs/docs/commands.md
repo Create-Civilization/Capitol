@@ -63,23 +63,14 @@ Land claiming commands. The player must be in a team to use these.
 
 Manages the player's own [sub-claims](subclaims.md). All subcommands except `list` require the target sub-claim's ID (shown by `list`).
 
-| Command    | Syntax                                        | Description                                                              | Permission      |
-|------------|-----------------------------------------------|--------------------------------------------------------------------------|-----------------|
-| list       | `/capitol subclaim list`                      | Lists the sub-claims you own, with their names and IDs.                  | None (owner)    |
-| permission | `/capitol subclaim permission <id> <perm>`    | Toggles one `Permission` bit on your sub-claim (suggestions provided).   | None (owner)    |
-| protection | `/capitol subclaim protection <id> <prot>`    | Toggles one `SubClaimProtection` on your sub-claim (suggestions provided). | None (owner)  |
-| delete     | `/capitol subclaim delete <id>`               | Deletes your sub-claim and broadcasts its removal to clients.            | None (owner) or `MANAGE_TEAM` |
-
-Sub-claims carve protected regions out of a team's claimed chunks. Ownership rules live in `SubClaimManager`.
-
-| Command    | Syntax                                        | Description                                                                                               | Permission      |
-|------------|-----------------------------------------------|-----------------------------------------------------------------------------------------------------------|-----------------|
-| list       | `/capitol subclaim list [all]`                | Lists your sub-claims; `all` lists the team's (only with `VIEW_ALL_SUB_CLAIMS`, otherwise scoped to you). | None/`VIEW_ALL_SUB_CLAIMS`|
-| transfer   | `/capitol subclaim transfer <id> <player>`    | Transfers one of your sub-claims to another team member (renamed on a name collision).                    | Owner / `MANAGE_SUB_CLAIMS_OTHERS`|
-| rename     | `/capitol subclaim rename <id> <name>`        | Renames a sub-claim (unique per owner, 32 chars max).                                                     | Owner / `MANAGE_SUB_CLAIMS_OTHERS`|
-| permission | `/capitol subclaim permission <id> <perm>`    | Toggles a member permission bit for the sub-claim.                                                        | Owner / `MANAGE_SUB_CLAIMS_OTHERS`|
-| protection | `/capitol subclaim protection <id> <key>`     | Toggles a protection bit for the sub-claim.                                                               | Owner / `MANAGE_SUB_CLAIMS_OTHERS`|
-| delete     | `/capitol subclaim delete <id>`               | Deletes a sub-claim and pushes the removal to clients.                                                    | Owner / `MANAGE_SUB_CLAIMS_OTHERS`|
+| Command    | Syntax                                     | Description                                                                                              | Permission                                              |
+|------------|--------------------------------------------|----------------------------------------------------------------------------------------------------------|---------------------------------------------------------|
+| list       | `/capitol subclaim list [all]`             | Lists your sub-claims; `all` lists the team's whole directory, which every member may read. | None                                                    |
+| transfer   | `/capitol subclaim transfer <id> <player>` | Transfers one of your sub-claims to another team member (renamed on a name collision).                   | Owner / `MANAGE_SUB_CLAIMS_OTHERS`                      |
+| rename     | `/capitol subclaim rename <id> <name>`     | Renames a sub-claim (unique per owner, 32 chars max).                                                     | Owner / `MANAGE_SUB_CLAIMS_OTHERS`                      |
+| permission | `/capitol subclaim permission <id> <perm>` | Toggles a member permission bit for the sub-claim.                                                        | Owner / `MANAGE_SUB_CLAIMS_OTHERS`                      |
+| protection | `/capitol subclaim protection <id> <key>`  | Toggles a protection bit for the sub-claim.                                                               | Owner / `MANAGE_SUB_CLAIMS_OTHERS`                      |
+| delete     | `/capitol subclaim delete <id>`            | Deletes a sub-claim and pushes the removal to clients.                                                    | Owner / `MANAGE_SUB_CLAIMS_OTHERS` / team owner          |
 
 The `<id>` argument is the sub-claim's UUID from `list`. Sub-claim owners can always manage their own;
 the team owner and ops can manage any in their team.
@@ -133,6 +124,6 @@ Commands are gated by a bitfield permission system defined in `Permission.java`.
 | `SEND_MAIL_MEMBERS`/`SEND_MAIL_ROLES`/`SEND_MAIL_TEAM_WIDE`/`SEND_MAIL_EXTERNAL`| Send mail to that kind of target |
 | `RECEIVE_EXTERNAL_MAIL`| Be a valid recipient of another team's mail           |
 | `ASSIGN_MAYORS`    | Set or clear a capitol block's mayor                      |
-| `MANAGE_SUB_CLAIMS_OTHERS`/`VIEW_ALL_SUB_CLAIMS` | Act on or view other members' sub-claims |
+| `MANAGE_SUB_CLAIMS_OTHERS` / `VIEW_ALL_SUB_CLAIMS` | Act on (`MANAGE_SUB_CLAIMS_OTHERS`) or read (`VIEW_ALL_SUB_CLAIMS`, read-only) other members' sub-claims |
 
 See `Permission.java` for the full list of gameplay permissions (block interaction, containers, entities, etc.).

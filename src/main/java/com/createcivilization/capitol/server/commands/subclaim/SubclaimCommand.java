@@ -74,9 +74,6 @@ public class SubclaimCommand {
 			context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.subclaim.list.empty").withStyle(ChatFormatting.YELLOW), false);
 			return 1;
 		}
-		if (all && !SubClaimManager.canViewAll(player, team)) {
-			context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.subclaim.list.scoped").withStyle(ChatFormatting.GRAY), false);
-		}
 		for (SubClaimSummary row : rows) {
 			context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.subclaim.list.entry",
 				Component.literal(row.name()).withStyle(ChatFormatting.WHITE),

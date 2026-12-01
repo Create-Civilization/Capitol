@@ -34,8 +34,8 @@ public final class SubClaimManager {
 	public static final int PAGE_SIZE = 9;
 	private static final int NAME_MAX_LENGTH = 32;
 
-	// the full set of bits a sub-claim may store
-	private static final long PERMISSION_MASK = Permission.of(Permission.values());
+	// the bits a sub-claim may store: only the ones about its own land
+	private static final long PERMISSION_MASK = Permission.subClaimMask();
 	private static final long PROTECTION_MASK = SubClaimProtection.configDefaults();
 
 	private SubClaimManager() {}
@@ -56,7 +56,14 @@ public final class SubClaimManager {
 		return RoleManager.Check.allow();
 	}
 
-	// Creation cap
+	// Whether viewer may open a sub-claim's panel
+	public static boolean canViewDetail(Player viewer, Team team, SubClaim subClaim) {
+		if (subClaim == null || !subClaim.teamId().equals(team.getId())) return false;
+		if (viewer.getUUID().equals(subClaim.ownerUuid())) return true;
+		return canManage(viewer, team, subClaim).ok() || canViewAll(viewer, team);
+	}
+
+	// Creation cap; CLAIM_SUB_CLAIMS itself is checked before the wand opens
 	public static RoleManager.Check canCreate(Player actor, Team team) {
 		if (!RoleManager.isOp(actor) && !Permission.CLAIM_SUB_CLAIMS.hasPermission(db().getEffectivePermissions(actor.getUUID(), team)))
 			return RoleManager.Check.deny("commands.capitol.subclaim.no_permission");
@@ -133,7 +140,8 @@ public final class SubClaimManager {
 			players.add(new SubClaimPlayerPermission(entry.getKey(), nameOr(entry.getKey()), entry.getValue()));
 		}
 		players.sort(Comparator.comparing(row -> row.name().toLowerCase(Locale.ROOT)));
-		return new S2CSubClaimDetail(subClaim.id(), subClaim.permissions(), players);
+		// masked on the way out too, so bits stored before the mask existed are never offered back
+		return new S2CSubClaimDetail(subClaim.id(), subClaim.permissions() & PERMISSION_MASK, players);
 	}
 
 	// Overwrites one player's custom set on a sub-claim.
@@ -173,16 +181,10 @@ public final class SubClaimManager {
 		return RoleManager.Check.allow();
 	}
 
-	// One page of the directory. {@code all} only takes effect with {@code VIEW_ALL_SUB_CLAIMS} (or as an op/team owner); otherwise the viewer is scoped to their own sub-claims.
-	// MAY CHANGE THIS LATER
+	// One page of the directory
 	public static List<SubClaimSummary> buildPage(Player viewer, Team team, int page, boolean all,
 												  @Nullable UUID ownerFilter, @Nullable String query) {
-		UUID scopedOwner = ownerFilter;
-		if (all) {
-			if (!canViewAll(viewer, team)) scopedOwner = viewer.getUUID();
-		} else {
-			scopedOwner = viewer.getUUID();
-		}
+		UUID scopedOwner = all ? ownerFilter : viewer.getUUID();
 
 		List<SubClaimSummary> rows = new ArrayList<>();
 		for (SubClaim subClaim : db().getTeamSubClaimsPage(team, Math.max(0, page), PAGE_SIZE, scopedOwner, query)) {
@@ -192,12 +194,10 @@ public final class SubClaimManager {
 	}
 
 	public static int count(Player viewer, Team team, boolean all, @Nullable UUID ownerFilter, @Nullable String query) {
-		UUID scopedOwner;
-		if (all) scopedOwner = canViewAll(viewer, team) ? ownerFilter : viewer.getUUID();
-		else scopedOwner = viewer.getUUID();
-		return db().countTeamSubClaims(team, scopedOwner, query);
+		return db().countTeamSubClaims(team, all ? ownerFilter : viewer.getUUID(), query);
 	}
 
+	// Whether the viewer may read the details of every sub-claim in the team, not only their own
 	public static boolean canViewAll(Player viewer, Team team) {
 		if (RoleManager.isOp(viewer)) return true;
 		if (viewer.getUUID().equals(db().getTeamLeader(team))) return true;

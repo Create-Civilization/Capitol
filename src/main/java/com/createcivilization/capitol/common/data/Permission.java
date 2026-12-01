@@ -94,6 +94,32 @@ public enum Permission {
 		return bits;
 	}
 
+	// Whether this permission is about what someone may do on a plot of land
+	public boolean landScoped() {
+		return switch (category) {
+			case BLOCK, ENTITY, ITEM, REDSTONE, PORTAL -> true;
+			default -> false;
+		};
+	}
+
+	// Every permission a sub-claim may grant, in declaration order (the order its toggles list them)
+	public static List<Permission> subClaimPermissions() {
+		List<Permission> land = new ArrayList<>();
+		for (Permission permission : values()) {
+			if (permission.landScoped()) land.add(permission);
+		}
+		return List.copyOf(land);
+	}
+
+	// A bitfield of every permission a sub-claim may store; anything else is masked off
+	public static long subClaimMask() {
+		long bits = 0L;
+		for (Permission permission : values()) {
+			if (permission.landScoped()) bits = permission.add(bits);
+		}
+		return bits;
+	}
+
 	public long add(long bits) {
 		return bits | this.flag;
 	}

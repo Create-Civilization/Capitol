@@ -414,8 +414,8 @@ public class ServerPayloadHandler {
 				minX, minY, minZ,
 				maxX, maxY, maxZ,
 				player.getUUID(),
-				// members start with the default member permissions
-				TeamRole.memberPermissions(),
+				// members start with the baseline member permissions, narrowed to what a sub-claim may grant
+				TeamRole.memberPermissions() & Permission.subClaimMask(),
 				SubClaimProtection.configDefaults()
 			);
 
@@ -1106,7 +1106,8 @@ public class ServerPayloadHandler {
 		}
 		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
 		// the panel only opens on a row the viewer was already sent, but a forged id must not read across teams
-		if (subClaim == null || !subClaim.teamId().equals(team.getId())) {
+		// either, and must not read a sub-claim the viewer has no business seeing the details of
+		if (!SubClaimManager.canViewDetail(player, team, subClaim)) {
 			sendAction(player, RoleManager.Check.deny("commands.capitol.subclaim.not_found"));
 			return;
 		}

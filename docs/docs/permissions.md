@@ -13,8 +13,9 @@ Each member has one **base role** (`team_members.role_id`, owner or member) plus
 
 ### Sub-claims
 - `CLAIM_SUB_CLAIMS` (`1L << 27`) gates creating sub-claims; it is checked in `ServerPayloadHandler.handleCreateSubClaim`
-- A sub-claim stores its own `permissions` bitfield: its owner always passes, everyone else is checked against those bits (resolved in `ProtectionManager`)
+- A sub-claim stores its own `permissions` bitfield: its owner always passes, everyone else is checked against those bits (resolved in `ProtectionManager`). It can only hold the land permissions (block, entity, item, redstone, portal), so things like claiming, roles, war, mail and disband can't be given through a sub-claim
 - A sub-claim's permission check takes priority over the surrounding chunk's team check, so it can tighten or loosen access inside its box
+- Every member can see the list of the team's sub-claims. The detail panel is different: `VIEW_ALL_SUB_CLAIMS` lets you look at any sub-claim (read-only) and `MANAGE_SUB_CLAIMS_OTHERS` lets you change it
 - `SubClaimProtection` is a separate bitfield (`EXPLOSION`, `MOB_GRIEFING`, `FIRE`, `PISTON`, `FLUID_FLOW`, `CROP_TRAMPLING`) toggled per sub-claim with `/capitol subclaim protection`
 
 ### Enforcement

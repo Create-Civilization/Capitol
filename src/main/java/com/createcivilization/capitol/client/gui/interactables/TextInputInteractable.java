@@ -31,6 +31,9 @@ public abstract class TextInputInteractable implements Interactable.BlitInteract
 	private int maxLength = 64;
 	@Nullable
 	private Predicate<String> validator;
+	// What Enter does in this field; unset fields just drop focus, which is what a search bar wants
+	@Nullable
+	private Runnable onEnter;
 	private String closestTeamName = "";
 
 	public TextInputInteractable(Asset.Blit idleBlit, @Nullable Component placeHolderText, int x, int y, @Nullable List<String> autoFill, @Nullable Integer color, boolean dropShadow) {
@@ -54,6 +57,12 @@ public abstract class TextInputInteractable implements Interactable.BlitInteract
 	// Optional extra check applied before a change is accepted
 	public TextInputInteractable validate(@Nullable Predicate<String> validator) {
 		this.validator = validator;
+		return this;
+	}
+
+	// What Enter in this field should do, in place of dropping the field's focus
+	public TextInputInteractable onEnter(@Nullable Runnable action) {
+		this.onEnter = action;
 		return this;
 	}
 
@@ -148,7 +157,9 @@ public abstract class TextInputInteractable implements Interactable.BlitInteract
 			case GLFW_KEY_HOME -> { cursor = 0; return; }
 			case GLFW_KEY_END -> { cursor = value.length(); return; }
 			case GLFW_KEY_ENTER -> {
-				if (this.smartScreen != null) this.smartScreen.lastClick = null;
+				// a field with something to send sends it; the rest just stop being edited
+				if (onEnter != null) onEnter.run();
+				else if (this.smartScreen != null) this.smartScreen.lastClick = null;
 				return;
 			}
 			case GLFW_KEY_TAB -> {
