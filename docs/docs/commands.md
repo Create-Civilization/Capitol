@@ -12,7 +12,9 @@ Prints a formatted list of all available commands to the player's chat.
 
 ## /capitol menu
 
-Opens the manager for the player, from anywhere and without needing a capitol block.
+Opens the Manager GUI for the player from anywhere, no capitol block needed. The sections are ribbons along the top of the page, and you only see the ones you have permission for. Players without a team just get the empty page. The `open_menu` keybind does the same thing as the command.
+See [teams](teams.md) and [roles](roles.md).
+
 ---
 
 ## /capitol team
@@ -90,18 +92,18 @@ The `<team>` argument autocompletes to the names of teams that have invited the 
 
 ## /capitol mail
 
-Send and read mail. All three commands drive the same `MailManager` calls used by the book GUI.
+Send and read mail. All three commands drive the same `MailManager` calls used by the Manager GUI. An inbox holds the seven messages the Manager GUI can show as boxes, so `inbox` page 0 is the whole inbox; an eighth message evicts the oldest.
 
-| Command | Syntax                                        | Description                                             | Permission                    |
-|---------|-----------------------------------------------|---------------------------------------------------------|-------------------------------|
-| send    | `/capitol mail send team <subject> <body>`    | Mails the whole team.                                   | `SEND_MAIL_TEAM_WIDE`         |
-| send    | `/capitol mail send role <role> ...`          | Mails everyone holding a mailable role.                 | `SEND_MAIL_ROLES`             |
-| send    | `/capitol mail send member <player> ...`      | Mails one member.                                       | `SEND_MAIL_MEMBERS`           |
-| send    | `/capitol mail send external <team> ...`      | Mails a target team's `RECEIVE_EXTERNAL_MAIL` holders.  | `SEND_MAIL_EXTERNAL`          |
-| inbox   | `/capitol mail inbox [page]`                  | Lists a page of the inbox (headers only).               | None                          |
-| sent    | `/capitol mail sent [page]`                   | Lists a page of sent mail.                              | None                          |
-| read    | `/capitol mail read <id>`                     | Prints a mail's body and clears its unread flag.        | None                          |
-| delete  | `/capitol mail delete <id>`                   | Deletes a mail for you only.                            | None                          |
+| Command | Syntax                                        | Description                                                                             | Permission                                        |
+|---------|-----------------------------------------------|-----------------------------------------------------------------------------------------|---------------------------------------------------|
+| send    | `/capitol mail send team <subject> <body>`    | Mails the whole team.                                                                   | `SEND_MAIL_TEAM_WIDE`                             |
+| send    | `/capitol mail send role <role> ...`          | Mails everyone holding a mailable role.                                                 | `SEND_MAIL_ROLES`                                 |
+| send    | `/capitol mail send member <player> ...`      | Mails one member.                                                                       | `SEND_MAIL_MEMBERS`                               |
+| send    | `/capitol mail send external <team> ...`      | Mails a target team's `RECEIVE_EXTERNAL_MAIL` holders.                                  | `SEND_MAIL_EXTERNAL`                              |
+| inbox   | `/capitol mail inbox [page]`                  | Lists the inbox (headers only); page 0 holds all seven.                                 | None                                              |
+| sent    | `/capitol mail sent [page]`                   | Lists a page of sent mail.                                                              | None                                              |
+| read    | `/capitol mail read <id>`                     | Prints a mail's body and clears its unread flag.                                        | None                                              |
+| delete  | `/capitol mail delete <id>`                   | Deletes a mail for you only.                                                            | None                                              |
 
 ---
 

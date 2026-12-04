@@ -6,8 +6,11 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-// Applies a mail action; {@code action} is "READ" or "DELETE".
+// Applies a mail action; action is one of the two names below
 public record C2SMailAction(long id, String action) implements CustomPacketPayload {
+
+	public static final String ACTION_READ = "READ";
+	public static final String ACTION_DELETE = "DELETE";
 
 	public static final CustomPacketPayload.Type<C2SMailAction> TYPE = new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("capitol", "c2s_mail_action"));
 

@@ -24,7 +24,7 @@ public interface Interactable {
 		if (isHidden()) return null;
 		return this;
 	}
-	// A secondary (right) click on the interactable; most woukd ignore it.
+	// A secondary (right) click on the interactable; most ignore it.
 	default void rightClickStart(int x, int y) {
 		if (isHidden()) return;
 	}

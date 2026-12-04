@@ -8,8 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 
 import java.util.UUID;
 
-// Asks for one sub-claim's permission set and its per-player overrides.
-
+// Asks for one sub-claim's permission set and its per-player overrides
 public record C2SRequestSubClaimDetail(UUID id) implements CustomPacketPayload {
 
 	public static final CustomPacketPayload.Type<C2SRequestSubClaimDetail> TYPE = new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("capitol", "c2s_request_sub_claim_detail"));

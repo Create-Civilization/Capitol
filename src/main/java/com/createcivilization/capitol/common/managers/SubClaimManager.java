@@ -132,8 +132,7 @@ public final class SubClaimManager {
 		return RoleManager.Check.allow();
 	}
 
-	// The sub-claim's editable state for the detail panel: the bits its team-mates share + every player whose own set overrides them.
-
+	// The sub-claim's editable state for the Manager GUI's detail panel
 	public static S2CSubClaimDetail detail(SubClaim subClaim) {
 		List<SubClaimPlayerPermission> players = new ArrayList<>();
 		for (Map.Entry<UUID, Long> entry : db().getSubClaimPlayerPermissions(subClaim.id()).entrySet()) {

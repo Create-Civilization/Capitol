@@ -52,8 +52,8 @@ import com.createcivilization.capitol.common.networking.packets.C2SCreateSubTab;
 import com.createcivilization.capitol.common.networking.packets.C2SRenameSubTab;
 import com.createcivilization.capitol.common.networking.packets.C2SDeleteSubTab;
 import com.createcivilization.capitol.common.data.TeamSubTab;
-import com.createcivilization.capitol.common.networking.packets.C2SOpenBook;
-import com.createcivilization.capitol.common.networking.packets.S2COpenManagerBook;
+import com.createcivilization.capitol.common.networking.packets.C2SOpenManagerGui;
+import com.createcivilization.capitol.common.networking.packets.S2COpenManagerGui;
 import com.createcivilization.capitol.common.managers.TeamDirectoryManager;
 import com.createcivilization.capitol.common.networking.packets.C2SDamageWand;
 import com.createcivilization.capitol.common.networking.packets.C2SClaimChunk;
@@ -790,7 +790,7 @@ public class ServerPayloadHandler {
 	}
 	
 
-	// role/member actions from the GUI
+	// builds the book-open packet with everything the book page needs role/member actions from the Manager GUI
 
 	public static void handleCreateRole(final C2SCreateRole request, final IPayloadContext context) {
 		Player player = context.player();
@@ -895,7 +895,7 @@ public class ServerPayloadHandler {
 		if (result.ok()) TeamDirectoryManager.broadcast(team);
 	}
 
-	// leadership/disband from the team manager
+	// leadership / disband from the Manager GUI
 
 	public static void handleTransferLeadership(final C2STransferLeadership request, final IPayloadContext context) {
 		Player player = context.player();
@@ -1308,14 +1308,21 @@ public class ServerPayloadHandler {
 		sendAction(player, RoleManager.Check.allow());
 	}
 
-	// per-player manager book: opened by /capitol menu and the open-menu keybind
+	// per-player Manager GUI: opened by /capitol menu and the open-menu keybind
 
-	public static void handleOpenBook(final C2SOpenBook request, final IPayloadContext context) {
+	public static void handleOpenManagerGui(final C2SOpenManagerGui request, final IPayloadContext context) {
 		Player player = context.player();
 		if (!RequestThrottle.allow(player.getUUID())) return;
+		PacketDistributor.sendToPlayer((ServerPlayer) player, managerGuiFor(player));
+	}
+
+	// The Manager GUI's whole opening snapshot
+	public static S2COpenManagerGui managerGuiFor(Player player) {
 		Team team = DatabaseManager.database.getPlayerTeam(player);
 		long permissions = team == null ? 0L : DatabaseManager.database.getPlayerPermission(player, team);
-		PacketDistributor.sendToPlayer((ServerPlayer) player, new S2COpenManagerBook(team, permissions));
+		return new S2COpenManagerGui(team, permissions,
+			CapitolConfig.MAIL_ENABLED.get(), CapitolConfig.MAIL_ALLOW_EXTERNAL.get(),
+			CapitolConfig.MAIL_SUBJECT_MAX.get(), CapitolConfig.MAIL_BODY_MAX.get());
 	}
 
 	@Nullable

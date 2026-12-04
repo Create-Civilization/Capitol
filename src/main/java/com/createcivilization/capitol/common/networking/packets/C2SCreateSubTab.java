@@ -6,7 +6,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-// Add a custom sub-tab: a name, one of five colours, and a three-tab cap.
+// Asks the server to add a custom sub-tab to the viewer's team
 public record C2SCreateSubTab(String name, int colour) implements CustomPacketPayload {
 
 	public static final CustomPacketPayload.Type<C2SCreateSubTab> TYPE = new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("capitol", "c2s_create_sub_tab"));

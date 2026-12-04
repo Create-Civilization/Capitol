@@ -5,12 +5,13 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
 /**
- * One custom sub-tab of the manager's Sub-Claim section: a colour and a name the team's
- * sub-claims are filtered by, so a tab lists the sub-claims whose name contains it.
+ * One custom sub-tab of the Manager GUI's Sub-Claims section: a colour and a name the owner's
+ * own sub-claims are filtered by, so a tab lists the sub-claims whose name contains it. Tabs are
+ * personal - they belong to one player in a team and no other member ever sees them.
  *
  * @param id     database id, unique per row
  * @param name   the filter text, also the tab's tooltip
- * @param colour index into the texture sheet's five colours
+ * @param colour index into the GUI sheet's five colours
  */
 public record TeamSubTab(int id, String name, int colour) {
 

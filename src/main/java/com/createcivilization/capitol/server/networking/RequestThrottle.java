@@ -4,9 +4,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/*
- * A tiny per-player rate limit for the book's read requests. The GUI only asks for
- * data when a tab opens or invalidates.
+/**
+ * A tiny per-player rate limit for the Manager GUI's read requests. It only asks for
+ * data when a tab opens or invalidates, so a normal client never hits this; it just
+ * stops a spammed/duplicated request from turning into packet spam.
  */
 public final class RequestThrottle {
 

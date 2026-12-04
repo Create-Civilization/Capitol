@@ -12,6 +12,10 @@ import java.util.List;
 
 public record S2CInboxPage(String box, int page, int unread, List<MailSummary> mails) implements CustomPacketPayload {
 
+	// The two boxes a page can be for; the client and the manager share these names
+	public static final String BOX_INBOX = "inbox";
+	public static final String BOX_SENT = "sent";
+
 	public static final CustomPacketPayload.Type<S2CInboxPage> TYPE = new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("capitol", "s2c_inbox_page"));
 
 	public static final StreamCodec<ByteBuf, S2CInboxPage> STREAM_CODEC = new StreamCodec<>() {

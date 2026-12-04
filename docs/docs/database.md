@@ -11,9 +11,9 @@ Capitol uses SQLite (`capitol.db`) stored in the world save folder. `DatabaseMan
 
 Schema changes ship as numbered migrations in `DatabaseManager.runMigrations`; the `sub_claims` table is version **6** (creating it, or adding `owner_uuid`/`permissions`/`protections` to older tables).
 - **mail** — `id` (autoincrement PK), `sender_uuid`/`sender_team_id`/`target_team_id` (nullable, plain text so mail outlives a disband), `subject`, `body`, `sent_at`, `external`
-- **mail_recipients** — `mail_id` + `recipient_uuid` (composite PK), `is_read`, `deleted`. FK to `mail` with CASCADE delete
+- **mail_recipients** — `mail_id` + `recipient_uuid` (composite PK), `is_read`, `deleted`. FK to `mail` with CASCADE delete. Each person's inbox is cut down to 7 mails when mail is added and when the server starts
 
-Other tables: `sub_claims` (owned protected areas), `capitol_blocks` (named/upgradable blocks plus mayors), `player_permissions` (per-team individual overrides), `wars`, `disband_requests`/`disband_approvals`, `team_sub_tabs` (the book's personal custom sub-tabs: `id`, `team_id`, `owner_uuid`, a name filter, a colour - one player's own, capped at three each), `sub_claim_player_permissions` (`sub_claim_id` + `player_uuid` composite PK, `permissions`; one player's exact override set inside a sub-claim, FK to `sub_claims` with CASCADE delete). Schema migrations run in order inside a transaction, copy `capitol.db` to `capitol.db.bak-v<old>` first and bump `PRAGMA user_version` (currently **11**).
+Other tables: `sub_claims` (owned protected areas), `capitol_blocks` (named/upgradable blocks plus mayors), `player_permissions` (per-team individual overrides), `wars`, `disband_requests`/`disband_approvals`, `team_sub_tabs` (the Manager GUI's personal custom sub-tabs: `id`, `team_id`, `owner_uuid`, a name filter, a colour - one player's own, capped at three each), `sub_claim_player_permissions` (`sub_claim_id` + `player_uuid` composite PK, `permissions`; one player's exact override set inside a sub-claim, FK to `sub_claims` with CASCADE delete). Schema migrations run in order inside a transaction, copy `capitol.db` to `capitol.db.bak-v<old>` first and bump `PRAGMA user_version` (currently **11**).
 
 ### Access Layer
 `CapitolDatabase` (extends abstract `Database`) handles all CRUD operations via `PreparedStatement` with parameter binding:

@@ -3,20 +3,34 @@ package com.createcivilization.capitol.client.gui.screen;
 import com.createcivilization.capitol.Capitol;
 import com.createcivilization.capitol.client.gui.base.Asset;
 import com.createcivilization.capitol.client.gui.base.BoundingBox;
-import com.createcivilization.capitol.client.gui.base.BookScreen;
 import com.createcivilization.capitol.client.gui.base.Interactable;
+import com.createcivilization.capitol.client.gui.base.SmartScreen;
 import com.createcivilization.capitol.client.gui.interactables.TextInputInteractable;
-import com.createcivilization.capitol.client.networking.ClientBookState;
+import com.createcivilization.capitol.client.networking.ClientManagerState;
+import com.createcivilization.capitol.client.networking.ClientMailCache;
 import com.createcivilization.capitol.client.networking.ClientSubClaimCache;
 import com.createcivilization.capitol.client.networking.ClientTeamDirectoryCache;
+import com.createcivilization.capitol.common.data.MailLimits;
+import com.createcivilization.capitol.common.data.MailSummary;
+import com.createcivilization.capitol.common.data.MailTargetKind;
 import com.createcivilization.capitol.common.data.Permission;
 import com.createcivilization.capitol.common.data.SubClaimPlayerPermission;
 import com.createcivilization.capitol.common.data.SubClaimSummary;
+import com.createcivilization.capitol.common.data.TeamRole;
 import com.createcivilization.capitol.common.data.TeamSubTab;
+import com.createcivilization.capitol.common.managers.RoleRules;
 import com.createcivilization.capitol.common.networking.packets.C2SAddSubClaimPlayer;
+import com.createcivilization.capitol.common.networking.packets.C2SAssignRole;
+import com.createcivilization.capitol.common.networking.packets.C2SCreateRole;
 import com.createcivilization.capitol.common.networking.packets.C2SCreateSubTab;
+import com.createcivilization.capitol.common.networking.packets.C2SDeleteRole;
 import com.createcivilization.capitol.common.networking.packets.C2SDeleteSubClaim;
 import com.createcivilization.capitol.common.networking.packets.C2SDeleteSubTab;
+import com.createcivilization.capitol.common.networking.packets.C2SEditRole;
+import com.createcivilization.capitol.common.networking.packets.C2SMailAction;
+import com.createcivilization.capitol.common.networking.packets.C2SMoveRole;
+import com.createcivilization.capitol.common.networking.packets.C2SOpenMail;
+import com.createcivilization.capitol.common.networking.packets.C2SRequestInbox;
 import com.createcivilization.capitol.common.networking.packets.C2SRenameSubClaim;
 import com.createcivilization.capitol.common.networking.packets.C2SRenameSubTab;
 import com.createcivilization.capitol.common.networking.packets.C2SRemoveSubClaimPlayer;
@@ -24,8 +38,11 @@ import com.createcivilization.capitol.common.networking.packets.C2SRequestSubCla
 import com.createcivilization.capitol.common.networking.packets.C2SRequestSubClaims;
 import com.createcivilization.capitol.common.networking.packets.C2SRequestTeamDirectory;
 import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimPermissions;
+import com.createcivilization.capitol.common.networking.packets.C2SSendMail;
 import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimPlayerPermission;
 import com.createcivilization.capitol.common.networking.packets.C2STransferSubClaim;
+import com.createcivilization.capitol.common.networking.packets.S2CInboxPage;
+import com.createcivilization.capitol.common.networking.packets.S2CMailBody;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimDetail;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimsPage;
 import com.createcivilization.capitol.common.networking.packets.S2CTeamDirectory;
@@ -40,25 +57,35 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
-/*
- * The per-player manager, opened by '/capitol menu' (and keybind) rather than by a capitol block. 
- * Everything the book is built from lives in one texture sheet; of which include the slices of book_layout.png
- * it draws, the sections and their ribbons, the ribbon row along the page's top edge, and the team section's contents.
+/**
+ * The per-player Manager GUI, opened by {@code /capitol menu} and the open-menu keybind
+ * rather than by a capitol block. Everything the Manager GUI is built from lives in this one
+ * file: the slices of {@code manager_layout.png} it draws, the sections and their ribbons, the
+ * ribbon row along the page's top edge, and the team section's contents.
  */
-public class CapitolManagerMenu extends BookScreen {
+public class CapitolManagerMenu extends SmartScreen {
+
+	// The page's top-left corner, centred on the screen as the sheet's own size
+	private int leftPos, topPos;
 
 	//the sheet
 
 	public static final Asset SHEET = new Asset(
-		ResourceLocation.fromNamespaceAndPath(Capitol.MOD_ID, "textures/gui/book_layout.png"), 256, 256);
+		ResourceLocation.fromNamespaceAndPath(Capitol.MOD_ID, "textures/gui/manager_layout.png"), 256, 256);
 
 	private static final int PAGE_WIDTH = 149;
 	private static final int PAGE_HEIGHT = 241;
@@ -112,7 +139,7 @@ public class CapitolManagerMenu extends BookScreen {
 	private static final int ROW_GAP = 4;
 	private static final int BAR_WIDTH = 65; // The horizontal ribbon art is cut, so that the forked bit is to its right.
 	private static final int ROW_WIDTH = 105; 	//How wide a horizontal ribbon is, drawn stretched to this width.
-	private static final int ROW_LEFT = -1; // how faer the horizontal ribbons should start from the left of the page.
+	private static final int ROW_LEFT = -1; // how far the horizontal ribbons should start from the left of the page.
 
 	// search field colour customisation
 
@@ -127,6 +154,9 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// Pale ink for a row the viewer may read but not act on
 	private static final int MUTED_INK = 0xFF8A8578;
+
+	// The green a picked box fills with, so a ticked row reads at a glance
+	private static final int TICK_GREEN = 0xFF4E9A3C;
 
 	// A clear 105x14 patch of the sheet: the field draws its own face, this is only its hit-box
 	private static final int BLANK_U = 1;
@@ -252,7 +282,7 @@ public class CapitolManagerMenu extends BookScreen {
 		}
 
 		private String titleKey() {
-			return "screen.capitol.book.panel." + name().toLowerCase(Locale.ROOT) + "_title";
+			return "screen.capitol.manager.panel." + name().toLowerCase(Locale.ROOT) + "_title";
 		}
 	}
 
@@ -271,6 +301,80 @@ public class CapitolManagerMenu extends BookScreen {
 	private static final int SWATCH_STEP = 23;
 	private static final int BUTTON_HEIGHT = 14;
 	private static final int DIALOG_DIM = 0x80000000;	// aesthetic dimming of the manager behind the dialog panel, to keep it in focus
+
+	// the Mail section's two pages
+
+	// The row under the mail tabs: the inbox boxes start here and fill the page
+	private static final int MAIL_TOP = LARGE_H + 7 + CAP_HEIGHT + ROW_GAP;
+
+	// The inbox's boxes: one per mail, filling the page inside its border under the tabs
+	private static final int INBOX_LEFT = PAGE_INSET;
+	private static final int INBOX_RIGHT = PAGE_WIDTH - PAGE_INSET;
+	private static final int INBOX_WIDTH = INBOX_RIGHT - INBOX_LEFT;
+	private static final int INBOX_GAP = 2;
+	private static final int INBOX_BOX_COUNT = MailLimits.INBOX_CAPACITY;
+	private static final int INBOX_SPAN = PAGE_HEIGHT - PAGE_INSET - MAIL_TOP;
+	private static final int INBOX_BOX_HEIGHT =
+		(INBOX_SPAN - (INBOX_BOX_COUNT - 1) * INBOX_GAP) / INBOX_BOX_COUNT;
+
+	// The Send page, top to bottom: the kind tabs, their targets, subject, message, then Send
+	private static final int MAIL_TARGET_Y = MAIL_TOP + CAP_HEIGHT + ROW_GAP;
+	private static final int MAIL_SUBJECT_Y = 151;
+	private static final int MAIL_BODY_Y = 169;
+	private static final int MAIL_BODY_HEIGHT = 49;
+	private static final int MAIL_TARGET_BOTTOM = MAIL_SUBJECT_Y - ROW_GAP;
+	private static final int MAIL_SEND_Y = PAGE_HEIGHT - PAGE_INSET - BUTTON_HEIGHT;
+
+	// The reader's frame, laid over the list while a mail is open
+	private static final int MAIL_PANEL_LEFT = 1;
+	private static final int MAIL_PANEL_RIGHT = PAGE_WIDTH - 3;
+
+	// The compose fields, the same width as a team row and set in the middle of the page
+	private static final int MAIL_FIELD_WIDTH = ROW_WIDTH - 2;
+	private static final int MAIL_FIELD_LEFT = (PAGE_WIDTH - MAIL_FIELD_WIDTH) / 2;
+	private static final int MAIL_PANEL_TOP = MAIL_TOP - 4;
+	private static final int MAIL_PANEL_BOTTOM = PAGE_HEIGHT - PAGE_INSET;
+	private static final int MAIL_READER_TOP = MAIL_PANEL_TOP + 50;
+	private static final int MAIL_READER_BOTTOM = MAIL_PANEL_BOTTOM - BUTTON_HEIGHT - 6;
+	private static final int MAIL_READER_WIDTH = MAIL_PANEL_RIGHT - MAIL_PANEL_LEFT - 14;
+
+	// The unread dot and the tick a picked target wears, both measured inside a row
+	private static final int MAIL_UNREAD = 3;
+	private static final int MAIL_TICK = 5;
+
+	private static final DateTimeFormatter MAIL_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+	// How many target rows fit between the kind tabs and the subject field
+	private static int mailTargetRows() {
+		return (MAIL_TARGET_BOTTOM - MAIL_TARGET_Y) / BAR_PITCH;
+	}
+
+	// the Roles section
+
+	// The role list starts under the open ribbon, since the page carries no field of its own
+	private static final int ROLE_TOP = LARGE_H + 7;
+
+	// Where the role page's content stops, leaving its scroll bar its own column
+	private static final int ROLE_RIGHT = PAGE_WIDTH - PAGE_INSET - SCROLLBAR_WIDTH - 1;
+
+	// The role page, top to bottom: its title, its name field, its colour chips, then its switches
+	private static final int ROLE_TITLE_Y = ROLE_TOP + CONTROL_HEIGHT + 5;
+	private static final int ROLE_NAME_Y = ROLE_TITLE_Y + 10;
+	private static final int ROLE_SWATCH_Y = ROLE_NAME_Y + BAR_HEIGHT + 5;
+	private static final int ROLE_TOGGLES_Y = ROLE_SWATCH_Y + CAP_HEIGHT + 5;
+
+	// The bottom line, where the role's member picker and its delete chip sit
+	private static final int ROLE_BUTTON_Y = PAGE_HEIGHT - PAGE_INSET - CONTROL_HEIGHT;
+	private static final int ROLE_TOGGLES_BOTTOM = ROLE_BUTTON_Y - 3;
+
+	// The picker's rows start a control line under the page's top
+	private static final int ROLE_PICK_Y = ROLE_TOP + CONTROL_HEIGHT + 5;
+
+	// How big a role's own colour is drawn in its list row
+	private static final int ROLE_SWATCH = 6;
+
+	// The five role colours, the same inks the sheet cuts its ribbons and caps in
+	private static final int[] ROLE_COLOURS = {0x5F1E1A, 0x263F2F, 0x1F3751, 0x413E3D, 0x61501C};
 
 	// A cap piece of one colour, drawn at the given width
 	private static Asset.Blit cap(int colour, int width) {
@@ -322,23 +426,51 @@ public class CapitolManagerMenu extends BookScreen {
 		}
 
 		private Component title() {
-			return Component.translatable("screen.capitol.book.tab." + id);
+			return Component.translatable("screen.capitol.manager.tab." + id);
 		}
 	}
 
 	//the screen
 
+	// The section the Manager GUI reopens on, kept as the section so hiding a ribbon can't pick the wrong one
 	private static Section lastOpen = Section.TEAM;
 
 	private final List<Section> sections;
-	private final SearchField search = new SearchField("screen.capitol.book.search");
-	private final SearchField subClaimSearch = new SearchField("screen.capitol.book.search_subclaims");
+	private final PaperField search = new PaperField("screen.capitol.manager.search", 64,
+		this::rowLeft, () -> topPos + searchY(), ROW_WIDTH);
+	private final PaperField subClaimSearch = new PaperField("screen.capitol.manager.search_subclaims", 64,
+		this::rowLeft, () -> topPos + searchY(), ROW_WIDTH);
 	private Section selected;
 	private boolean membersRequested;
 	private int openSubTab = -1; //which sub-tab is open, or -1 for member list. 0 is team's sub-claims, 1 is player's own, and 2 upwards are custom tabs.
 	private int teamSubTab = TEAM_TAB_MEMBERS;	// Which of the Team section's own three tabs is open; always one, and the member list by default.
 	private int mailSubTab = MAIL_TAB_INBOX;	// Which of the Mail section's two fixed tabs is open, or -1 for none
 
+	// The box the list last asked for, so one open of the tab asks once
+	@Nullable
+	private String requestedMailBox;
+	// The unread count the Mail tabs were built with, so a pushed change can refresh their tooltip
+	private int builtMailUnread = -1;
+	// The inbox page the boxes were built from, so a landed page rebuilds them even if unread is unchanged
+	@Nullable
+	private S2CInboxPage shownMailPage;
+	// The mail whose reader is open, or null while the list shows
+	@Nullable
+	private MailSummary openMail;
+	// Which kind of target the Send page addresses; the first one the viewer may use is picked for them
+	private MailTargetKind mailKind = MailTargetKind.WHOLE_TEAM;
+	private final Set<UUID> mailRecipients = new LinkedHashSet<>();
+	private final Set<Integer> mailRoleIds = new LinkedHashSet<>();
+	private final Scroll mailTargetScroll = new Scroll();
+	private final Scroll mailBodyScroll = new Scroll();
+	private final PaperField mailTeam = new PaperField("screen.capitol.manager.mail.team_name", 24,
+		() -> this.leftPos + MAIL_FIELD_LEFT, () -> topPos + MAIL_TARGET_Y, MAIL_FIELD_WIDTH);
+	private final PaperField mailSubject = new PaperField("screen.capitol.manager.mail.subject",
+		Math.max(1, ClientManagerState.mailSubjectMax()), () -> this.leftPos + MAIL_FIELD_LEFT,
+		() -> topPos + MAIL_SUBJECT_Y, MAIL_FIELD_WIDTH);
+	private final PaperField mailBody = new PaperField("screen.capitol.manager.mail.body",
+		Math.max(1, ClientManagerState.mailBodyMax()), () -> this.leftPos + MAIL_FIELD_LEFT,
+		() -> topPos + MAIL_BODY_Y, MAIL_FIELD_WIDTH, MAIL_BODY_HEIGHT, 5);
 	/**
 	 * The list the open tab last asked the server for, as "who|name filter": the team's list and the
 	 * player's own are two different reads, and a custom tab narrows the team's by its name. Will change later.
@@ -355,7 +487,7 @@ public class CapitolManagerMenu extends BookScreen {
 	/** True once the dialog has been asked to delete, so its buttons become the confirmation. */
 	private boolean deleteConfirm;
 	@Nullable
-	private DialogNameField dialogName;
+	private PaperField dialogName;
 	// The field to focus once the click that opened its dialog has finished handing itself over
 	@Nullable
 	private Interactable pendingFocus;
@@ -380,22 +512,51 @@ public class CapitolManagerMenu extends BookScreen {
 	private Prompt prompt;
 	// The field that modal types into, for the two prompts that ask for text
 	@Nullable
-	private DialogNameField promptField;
+	private PaperField promptField;
 	// each list's scroll position
 
 	private final Scroll teamScroll = new Scroll();
 	private final Scroll subClaimScroll = new Scroll();
 	private final Scroll detailScroll = new Scroll();
+	private final Scroll roleScroll = new Scroll();
+	private final Scroll rolePermScroll = new Scroll();
+	private final Scroll rolePickScroll = new Scroll();
+
+	// the Roles section's own state
+
+	// The role whose page is open, or null while the section shows its list
+	@Nullable
+	private Integer openRoleId;
+	// True while the open role's member picker is up, so the page hands that over instead
+	private boolean rolePicking;
+	// The members ticked in the picker, seeded from who already holds the role
+	private final Set<UUID> rolePicks = new LinkedHashSet<>();
+	// The role-create dialog's own state, kept apart from the sub-tab dialog's
+	private boolean roleDialogOpen;
+	private int roleDialogColour;
+	@Nullable
+	private PaperField roleDialogName;
+	// The open role's rename field, and whether Delete has asked once already
+	@Nullable
+	private PaperField roleName;
+	private boolean roleDeleteArmed;
 
 	public CapitolManagerMenu() {
-		super(Component.translatable("screen.capitol.book.title"));
-		long permissions = ClientBookState.permissions();
-		this.sections = ClientBookState.hasTeam()
-			? Arrays.stream(Section.values()).filter(section -> section.visible(permissions)).toList()
+		super(Component.translatable("screen.capitol.manager.title"));
+		long permissions = ClientManagerState.permissions();
+		this.sections = ClientManagerState.hasTeam()
+			? Arrays.stream(Section.values())
+				.filter(section -> section.visible(permissions))
+				// mail is a server switch: with it off the section would only offer refusals
+				.filter(section -> section != Section.MAIL || ClientManagerState.mailEnabled())
+				.toList()
 			: List.of();
 		this.selected = sections.contains(lastOpen) ? lastOpen : sections.isEmpty() ? null : sections.getFirst();
 		// the sub-claim section opens on the team's own list, so it is never a bare page on the first open
 		if (this.selected == Section.SUBCLAIMS) this.openSubTab = SUBTAB_ALL;
+		// Enter in either message field sends, the way a chat line does
+		mailSubject.onEnter(this::sendMail);
+		mailBody.onEnter(this::sendMail);
 	}
 
 	/*
@@ -415,9 +576,11 @@ public class CapitolManagerMenu extends BookScreen {
 
 	@Override
 	protected void init() {
+		this.leftPos = (this.width - PAGE_WIDTH) / 2;
+		this.topPos = (this.height - PAGE_HEIGHT) / 2;
 		super.init();
 		// a fresh screen asks for the member snapshot it draws; a resize reuses the one it has
-		if (ClientBookState.hasTeam() && !membersRequested) {
+		if (ClientManagerState.hasTeam() && !membersRequested) {
 			membersRequested = true;
 			PacketDistributor.sendToServer(new C2SRequestTeamDirectory());
 		}
@@ -431,6 +594,7 @@ public class CapitolManagerMenu extends BookScreen {
 
 		if (selected == Section.MAIL) {
 			addMailTabs();
+			addMailPage();
 			return;
 		}
 
@@ -454,6 +618,9 @@ public class CapitolManagerMenu extends BookScreen {
 				return;
 			}
 			addInteractable(railScrollbar(subClaimScroll, () -> subClaims().size()));
+		} else if (selected == Section.ROLES) {
+			addRolePage();
+			return;
 		} else if (selected == Section.TEAM) {
 			if (teamHasTabs()) {
 				addTeamTabs();
@@ -465,9 +632,7 @@ public class CapitolManagerMenu extends BookScreen {
 			return;
 		}
 
-		SearchField field = searchField();
-		field.init(this);
-		addInteractable(field);
+		addField(searchField());
 	}
 
 	// The panel's own controls, all that answers a click
@@ -486,12 +651,12 @@ public class CapitolManagerMenu extends BookScreen {
 		if (!canViewOpenSubClaim()) return;
 
 		List<CornerTab> tabs = new ArrayList<>();
-		tabs.add(panelTab(DETAIL_TAB_PERMISSIONS, "screen.capitol.book.panel.permissions",
+		tabs.add(panelTab(DETAIL_TAB_PERMISSIONS, "screen.capitol.manager.panel.permissions",
 			detailTab == DETAIL_TAB_PERMISSIONS, () -> selectDetailTab(DETAIL_TAB_PERMISSIONS)));
-		tabs.add(panelTab(DETAIL_TAB_PLAYERS, "screen.capitol.book.panel.players",
+		tabs.add(panelTab(DETAIL_TAB_PLAYERS, "screen.capitol.manager.panel.players",
 			detailTab == DETAIL_TAB_PLAYERS, () -> selectDetailTab(DETAIL_TAB_PLAYERS)));
 		if (canManageOpenSubClaim()) {
-			tabs.add(panelTab(DETAIL_TAB_OTHER, "screen.capitol.book.panel.other",
+			tabs.add(panelTab(DETAIL_TAB_OTHER, "screen.capitol.manager.panel.other",
 				detailTab == DETAIL_TAB_OTHER, () -> selectDetailTab(DETAIL_TAB_OTHER)));
 		}
 		addTabRow(tabs);
@@ -502,11 +667,11 @@ public class CapitolManagerMenu extends BookScreen {
 		boolean mayManage = canManageOpenSubClaim();
 		if (detailTab == DETAIL_TAB_PLAYERS) {
 			if (detailPlayer == null) {
-				if (mayManage) addInteractable(control(controlX, controlY, "screen.capitol.book.panel.add", this::openAddPlayer));
+				if (mayManage) addInteractable(control(controlX, controlY, "screen.capitol.manager.panel.add", this::openAddPlayer));
 			} else {
-				int back = controlX + chipWidth("screen.capitol.book.panel.back");
-				addInteractable(control(controlX, controlY, "screen.capitol.book.panel.back", () -> selectPlayer(null)));
-				if (mayManage) addInteractable(control(back + 3, controlY, "screen.capitol.book.panel.remove", this::openRemovePlayer));
+				int back = controlX + chipWidth("screen.capitol.manager.panel.back");
+				addInteractable(control(controlX, controlY, "screen.capitol.manager.panel.back", () -> selectPlayer(null)));
+				if (mayManage) addInteractable(control(back + 3, controlY, "screen.capitol.manager.panel.remove", this::openRemovePlayer));
 			}
 		} else if (mayManage && detailTab == DETAIL_TAB_OTHER) {
 			addOtherTab();
@@ -525,7 +690,7 @@ public class CapitolManagerMenu extends BookScreen {
 		if (row == null || self == null) return false;
 		if (self.equals(row.ownerUuid())) return true;
 		if (isTeamOwner(self)) return true;
-		long permissions = ClientBookState.permissions();
+		long permissions = ClientManagerState.permissions();
 		return Permission.VIEW_ALL_SUB_CLAIMS.hasPermission(permissions)
 			|| Permission.MANAGE_SUB_CLAIMS_OTHERS.hasPermission(permissions);
 	}
@@ -534,15 +699,15 @@ public class CapitolManagerMenu extends BookScreen {
 	private void addOtherTab() {
 		if (otherStep == OTHER_TRANSFER) {
 			addInteractable(control(this.leftPos + DETAIL_LEFT + 2, this.topPos + CONTROL_Y,
-				"screen.capitol.book.panel.back", this::closeTransfer));
+				"screen.capitol.manager.panel.back", this::closeTransfer));
 			return;
 		}
 		int x = this.leftPos + DETAIL_LEFT + 2;
 		int width = DETAIL_RIGHT - DETAIL_LEFT - SCROLLBAR_WIDTH - 6;
 		int y = this.topPos + detailListY() + 2;
-		addInteractable(new PanelChip(x, y, width, "screen.capitol.book.panel.delete_claim", this::openDeleteClaim));
-		addInteractable(new PanelChip(x, y + CONTROL_HEIGHT + 4, width, "screen.capitol.book.panel.transfer_claim", this::openTransfer));
-		addInteractable(new PanelChip(x, y + 2 * (CONTROL_HEIGHT + 4), width, "screen.capitol.book.panel.rename_claim", this::openRenameClaim));
+		addInteractable(new PanelChip(x, y, width, "screen.capitol.manager.panel.delete_claim", this::openDeleteClaim));
+		addInteractable(new PanelChip(x, y + CONTROL_HEIGHT + 4, width, "screen.capitol.manager.panel.transfer_claim", this::openTransfer));
+		addInteractable(new PanelChip(x, y + 2 * (CONTROL_HEIGHT + 4), width, "screen.capitol.manager.panel.rename_claim", this::openRenameClaim));
 	}
 
 	// One chip of the panel's control line, as wide as its own label needs
@@ -630,12 +795,12 @@ public class CapitolManagerMenu extends BookScreen {
 		promptField = switch (which) {
 			case ADD_PLAYER -> {
 				// a name can be typed and sent in one go: Enter answers the prompt like its Add chip
-				DialogNameField field = new DialogNameField("screen.capitol.book.panel.add_name", PLAYER_NAME_MAX);
+				PaperField field = dialogField("screen.capitol.manager.panel.add_name", PLAYER_NAME_MAX);
 				field.onEnter(this::submitPrompt);
 				yield field;
 			}
 			case RENAME_CLAIM -> {
-				DialogNameField field = new DialogNameField("screen.capitol.book.panel.rename_name", SUB_CLAIM_NAME_MAX);
+				PaperField field = dialogField("screen.capitol.manager.panel.rename_name", SUB_CLAIM_NAME_MAX);
 				field.setValue(openSubClaim == null ? "" : openSubClaim.name());
 				field.onEnter(this::submitPrompt);
 				yield field;
@@ -738,7 +903,7 @@ public class CapitolManagerMenu extends BookScreen {
 		if (row == null || self == null) return false;
 		if (self.equals(row.ownerUuid())) return true;
 		if (isTeamOwner(self)) return true;
-		return Permission.MANAGE_SUB_CLAIMS_OTHERS.hasPermission(ClientBookState.permissions());
+		return Permission.MANAGE_SUB_CLAIMS_OTHERS.hasPermission(ClientManagerState.permissions());
 	}
 
 	// Whether the open sub-claim belongs to the viewer, which is what its plain header is for
@@ -749,25 +914,43 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// Whether a dialog or the panel's own prompt is covering the page, which makes the page modal
 	private boolean modalOpen() {
-		return dialogOpen || prompt != null;
+		return dialogOpen || roleDialogOpen || prompt != null;
 	}
 
-	// Breaks text into lines that fit the given width
-	private List<String> wrap(String text, int width) {
+	// Breaks text into as many lines as it needs
+	private List<String> wrapAll(String text, int width) {
 		List<String> lines = new ArrayList<>();
 		StringBuilder line = new StringBuilder();
 		for (String word : text.split(" ")) {
 			if (word.isEmpty()) continue;
-			String fitted = this.font.plainSubstrByWidth(word, width);
-			String candidate = line.isEmpty() ? fitted : line + " " + fitted;
+			String remaining = word;
+			// a word wider than a line is broken across lines, not cut: a mail body keeps every character
+			while (this.font.width(remaining) > width) {
+				String part = this.font.plainSubstrByWidth(remaining, width);
+				if (part.isEmpty()) break;
+				if (!line.isEmpty()) {
+					lines.add(line.toString());
+					line = new StringBuilder();
+				}
+				lines.add(part);
+				remaining = remaining.substring(part.length());
+			}
+			if (remaining.isEmpty()) continue;
+			String candidate = line.isEmpty() ? remaining : line + " " + remaining;
 			if (!line.isEmpty() && this.font.width(candidate) > width) {
 				lines.add(line.toString());
-				line = new StringBuilder(fitted);
+				line = new StringBuilder(remaining);
 			} else {
 				line = new StringBuilder(candidate);
 			}
 		}
 		if (!line.isEmpty()) lines.add(line.toString());
+		return lines;
+	}
+
+	// The same, capped at three lines, so a long name cannot grow a panel past the page it sits on
+	private List<String> wrap(String text, int width) {
+		List<String> lines = wrapAll(text, width);
 		if (lines.size() <= 3) return lines;
 		List<String> capped = new ArrayList<>(lines.subList(0, 3));
 		capped.set(2, this.font.plainSubstrByWidth(capped.get(2), width - this.font.width("...")) + "...");
@@ -851,7 +1034,12 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// How many rows of a list that starts at listY fit before the page's bottom edge
 	private int visibleRows(int listY, int pitch) {
-		int bottom = this.topPos + PAGE_HEIGHT - PAGE_INSET;
+		return visibleRows(listY, pitch, PAGE_HEIGHT - PAGE_INSET);
+	}
+
+	// The same for a list with something under it: its rows may not run past bottomY
+	private int visibleRows(int listY, int pitch, int bottomY) {
+		int bottom = this.topPos + bottomY;
 		return Math.max(1, (bottom - (this.topPos + listY)) / pitch);
 	}
 
@@ -864,14 +1052,15 @@ public class CapitolManagerMenu extends BookScreen {
 			int index = 2 + i;
 			TeamSubTab tab = customs.get(i);
 			// a custom tab is the only editable kind, so it is the only one with a right-click action
-			row.add(new CornerTab(index, rowLeft(), subTabColour(index), Component.literal(tab.name()),
-				index == openSubTab, () -> selectSubTab(index), () -> openEditDialog(index)));
+			row.add(new CornerTab(index, rowLeft(), this.topPos + subTabY(), subTabColour(index),
+				Component.literal(tab.name()), index == openSubTab,
+				() -> selectSubTab(index), () -> openEditDialog(index)));
 		}
-		row.add(new CornerTab(SUBTAB_MINE, rowLeft(), subTabColour(SUBTAB_MINE),
-			Component.translatable("screen.capitol.book.subtab.mine"), SUBTAB_MINE == openSubTab,
+		row.add(new CornerTab(SUBTAB_MINE, rowLeft(), this.topPos + subTabY(), subTabColour(SUBTAB_MINE),
+			Component.translatable("screen.capitol.manager.subtab.mine"), SUBTAB_MINE == openSubTab,
 			() -> selectSubTab(SUBTAB_MINE), null));
-		row.add(new CornerTab(SUBTAB_ALL, rowLeft(), subTabColour(SUBTAB_ALL),
-			Component.translatable("screen.capitol.book.subtab.all"), SUBTAB_ALL == openSubTab,
+		row.add(new CornerTab(SUBTAB_ALL, rowLeft(), this.topPos + subTabY(), subTabColour(SUBTAB_ALL),
+			Component.translatable("screen.capitol.manager.subtab.all"), SUBTAB_ALL == openSubTab,
 			() -> selectSubTab(SUBTAB_ALL), null));
 		// left-most last, so no piece can end up drawn over the tab to its right
 		row.sort(Comparator.comparingInt(Interactable::getX).reversed());
@@ -880,32 +1069,251 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// The Mail section's two fixed tabs neither of them editable.
 	private void addMailTabs() {
+		builtMailUnread = ClientMailCache.unread();
 		addTabRow(List.of(
-			tab(MAIL_TAB_INBOX, CAP_BLACK, "screen.capitol.book.mail_tab.inbox",
+			tab(MAIL_TAB_INBOX, CAP_BLACK, mailInboxLabel(),
 				mailSubTab == MAIL_TAB_INBOX, () -> selectMailSubTab(MAIL_TAB_INBOX)),
-			tab(MAIL_TAB_SEND, CAP_BLACK, "screen.capitol.book.mail_tab.send",
+			tab(MAIL_TAB_SEND, CAP_BLACK, "screen.capitol.manager.mail_tab.send",
 				mailSubTab == MAIL_TAB_SEND, () -> selectMailSubTab(MAIL_TAB_SEND))));
 	}
 
-	// The Team section's own three tabs, all in the Team ribbon's colour, none of them editable.
+	// The inbox tab's tooltip carries the unread count, which is the only place the Manager GUI shows it
+	private static Component mailInboxLabel() {
+		Component label = Component.translatable("screen.capitol.manager.mail_tab.inbox");
+		int unread = ClientMailCache.unread();
+		return unread == 0 ? label : Component.empty().append(label).append(" (" + unread + ")");
+	}
+
+	// The page under those tabs: the inbox and its reader, or the compose form
+	private void addMailPage() {
+		if (mailSubTab < 0) return;
+		if (mailSubTab == MAIL_TAB_INBOX) {
+			requestInbox();
+			if (openMail != null) addMailReader();
+			else addInboxBoxes();
+			return;
+		}
+
+		List<MailTargetKind> kinds = mailKinds();
+		if (kinds.isEmpty()) return;
+		if (!kinds.contains(mailKind)) mailKind = kinds.getFirst();
+		addMailKindTabs(kinds);
+		if (mailKind == MailTargetKind.MEMBERS || mailKind == MailTargetKind.ROLES) {
+			addInteractable(mailTargetBar());
+		} else if (mailKind == MailTargetKind.EXTERNAL) {
+			addField(mailTeam);
+		}
+		addField(mailSubject);
+		addField(mailBody);
+		int sendWidth = chipWidth("screen.capitol.manager.mail.send");
+		addInteractable(new PanelChip(this.leftPos + (PAGE_WIDTH - sendWidth) / 2, this.topPos + MAIL_SEND_Y,
+			sendWidth, "screen.capitol.manager.mail.send",
+			this::sendMail, this::mailSendReady));
+	}
+
+	// A paper field, handed the screen so it can draw its caret, then the page so it can be clicked
+	private void addField(PaperField field) {
+		field.init(this);
+		addInteractable(field);
+	}
+
+	// The Send page's kind tabs, all in the Mail ribbon's black with their full names as tooltips
+	private void addMailKindTabs(List<MailTargetKind> kinds) {
+		List<CornerTab> row = new ArrayList<>(kinds.size());
+		for (int i = 0; i < kinds.size(); i++) {
+			MailTargetKind kind = kinds.get(i);
+			row.add(new CornerTab(i, rowLeft(), this.topPos + MAIL_TOP, CAP_BLACK,
+				Component.translatable(kind.labelKey()), kind == mailKind, () -> selectMailKind(kind), null));
+		}
+		addTabRow(row);
+	}
+
+	// One clickable box per inbox mail; the page shows at most #INBOX_BOX_COUNT at once
+	private void addInboxBoxes() {
+		List<MailSummary> rows = inboxMails();
+		for (int i = 0; i < rows.size() && i < INBOX_BOX_COUNT; i++) {
+			addInteractable(new MailBox(i, rows.get(i)));
+		}
+	}
+
+	// The inbox asks for its first page when the tab opens, and once per open after that
+	private void requestInbox() {
+		String box = S2CInboxPage.BOX_INBOX;
+		if (box.equals(requestedMailBox)) return;
+		requestedMailBox = box;
+		PacketDistributor.sendToServer(new C2SRequestInbox(box, 0));
+	}
+
+	// Forgets the page it asked for, so the next rebuild fetches the inbox again
+	private void refreshInbox() {
+		requestedMailBox = null;
+		requestInbox();
+	}
+
+	// The reader's own two chips, on the page's bottom line under the message, and its scroll bar
+	private void addMailReader() {
+		addInteractable(new MailReader());
+		int x = this.leftPos + MAIL_PANEL_LEFT + 4;
+		int y = this.topPos + MAIL_PANEL_BOTTOM - BUTTON_HEIGHT - 3;
+		addInteractable(control(x, y, "screen.capitol.manager.panel.back", this::closeMail));
+		addInteractable(control(x + chipWidth("screen.capitol.manager.panel.back") + 4, y,
+			"screen.capitol.manager.dialog.delete", this::deleteOpenMail));
+		addInteractable(new Scrollbar(mailBodyScroll, this::mailReaderLineCount,
+			this.leftPos + MAIL_PANEL_RIGHT - SCROLLBAR_WIDTH - 2,
+			this.topPos + MAIL_READER_TOP, this.topPos + MAIL_READER_BOTTOM, PROMPT_LINE_PITCH));
+	}
+
+	private Scrollbar mailTargetBar() {
+		return new Scrollbar(mailTargetScroll, this::mailTargetCount,
+			rowLeft() + ROW_WIDTH + 2, this.topPos + MAIL_TARGET_Y,
+			this.topPos + MAIL_TARGET_BOTTOM, BAR_PITCH);
+	}
+
+	private void selectMailKind(MailTargetKind kind) {
+		if (mailKind == kind) return;
+		mailKind = kind;
+		mailTargetScroll.offset = 0;
+		lastClick = null;
+		rebuild();
+	}
+
+	// Opens a mail's reader, or closes it when the same one is clicked again
+	private void toggleMail(MailSummary mail) {
+		if (openMail != null && openMail.id() == mail.id()) {
+			closeMail();
+			return;
+		}
+		openMail = mail;
+		mailBodyScroll.offset = 0;
+		// opening it marks it read on the server; the cache does the same now so the list agrees
+		ClientMailCache.markRead(mail.id());
+		PacketDistributor.sendToServer(new C2SOpenMail(mail.id()));
+		lastClick = null;
+		rebuild();
+	}
+
+	private void closeMail() {
+		openMail = null;
+		mailBodyScroll.offset = 0;
+		lastClick = null;
+		rebuild();
+	}
+
+	private void deleteOpenMail() {
+		if (openMail == null) return;
+		PacketDistributor.sendToServer(new C2SMailAction(openMail.id(), C2SMailAction.ACTION_DELETE));
+		openMail = null;
+		mailBodyScroll.offset = 0;
+		lastClick = null;
+		// the row is gone, so the page is asked for again rather than leaving it on screen
+		refreshInbox();
+		rebuild();
+	}
+
+	// Every kind the viewer may address, in the order the Send page's tabs show them
+	private static List<MailTargetKind> mailKinds() {
+		long permissions = ClientManagerState.permissions();
+		List<MailTargetKind> kinds = new ArrayList<>(MailTargetKind.values().length);
+		if (Permission.SEND_MAIL_MEMBERS.hasPermission(permissions)) kinds.add(MailTargetKind.MEMBERS);
+		if (Permission.SEND_MAIL_ROLES.hasPermission(permissions)) kinds.add(MailTargetKind.ROLES);
+		if (Permission.SEND_MAIL_TEAM_WIDE.hasPermission(permissions)) kinds.add(MailTargetKind.WHOLE_TEAM);
+		if (ClientManagerState.mailExternal() && Permission.SEND_MAIL_EXTERNAL.hasPermission(permissions))
+			kinds.add(MailTargetKind.EXTERNAL);
+		return kinds;
+	}
+
+	private int mailTargetCount() {
+		return switch (mailKind) {
+			case MEMBERS -> mailMembers().size();
+			case ROLES -> mailRoles().size();
+			default -> 0;
+		};
+	}
+
+	// The team's members, ignoring the other pages' filters and leaving out the sender
+	private List<S2CTeamDirectory.MemberRow> mailMembers() {
+		UUID self = selfUuid();
+		return directoryMembers().stream()
+			.filter(member -> self == null || !self.equals(member.uuid()))
+			.toList();
+	}
+
+	// Only the roles a message may be addressed to, which is what the server allows as a group
+	private List<S2CTeamDirectory.RoleRow> mailRoles() {
+		S2CTeamDirectory directory = ClientTeamDirectoryCache.directory();
+		if (directory == null) return List.of();
+		return directory.roles().stream()
+			.filter(S2CTeamDirectory.RoleRow::mailable)
+			// a role nobody holds would only ever come back as "no valid recipients"
+			.filter(role -> role.memberCount() > 0)
+			.sorted(Comparator.comparing(role -> role.name().toLowerCase(Locale.ROOT)))
+			.toList();
+	}
+
+	// Whether the compose form has what the server needs: a subject and something to address
+	private boolean mailSendReady() {
+		if (mailSubject.getValue().trim().isEmpty()) return false;
+		return switch (mailKind) {
+			case MEMBERS -> !mailRecipients.isEmpty();
+			case ROLES -> !mailRoleIds.isEmpty();
+			case WHOLE_TEAM -> true;
+			case EXTERNAL -> !mailTeam.getValue().trim().isEmpty();
+		};
+	}
+
+	// Sends what the form holds
+	private void sendMail() {
+		if (!mailSendReady()) return;
+		List<UUID> recipients = mailKind == MailTargetKind.MEMBERS ? List.copyOf(mailRecipients) : List.of();
+		List<Integer> roles = mailKind == MailTargetKind.ROLES ? List.copyOf(mailRoleIds) : List.of();
+		String external = mailKind == MailTargetKind.EXTERNAL ? mailTeam.getValue().trim() : "";
+		PacketDistributor.sendToServer(new C2SSendMail(mailKind.name(), recipients, roles, external,
+			mailSubject.getValue().trim(), mailBody.getValue().trim()));
+	}
+
+	// The cached inbox page, which is the only box this page asks for
+	private List<MailSummary> inboxMails() {
+		S2CInboxPage page = ClientMailCache.lastPage();
+		if (page == null || !S2CInboxPage.BOX_INBOX.equalsIgnoreCase(page.box())) return List.of();
+		return page.mails();
+	}
+
+	// The open mail's body, split to the reader's width; empty until the server's copy lands
+	private List<String> mailReaderLines() {
+		MailSummary row = openMail;
+		if (row == null) return List.of();
+		S2CMailBody body = ClientMailCache.openMail();
+		if (body == null || body.id() != row.id()) return List.of();
+		return wrapAll(body.body().replace('\n', ' ').replace('\t', ' '), MAIL_READER_WIDTH);
+	}
+
+	private int mailReaderLineCount() {
+		return mailReaderLines().size();
+	}
+
+	// The Team section's own three tabs, all in the Team ribbon's colour, none of them editable
 	private void addTeamTabs() {
 		addTabRow(List.of(
-			tab(TEAM_TAB_MEMBERS, Section.TEAM.colour(), "screen.capitol.book.team_tab.members",
+			tab(TEAM_TAB_MEMBERS, Section.TEAM.colour(), "screen.capitol.manager.team_tab.members",
 				teamSubTab == TEAM_TAB_MEMBERS, () -> selectTeamSubTab(TEAM_TAB_MEMBERS)),
-			tab(TEAM_TAB_TEAM, Section.TEAM.colour(), "screen.capitol.book.team_tab.team",
+			tab(TEAM_TAB_TEAM, Section.TEAM.colour(), "screen.capitol.manager.team_tab.team",
 				teamSubTab == TEAM_TAB_TEAM, () -> selectTeamSubTab(TEAM_TAB_TEAM)),
-			tab(TEAM_TAB_CLAIMS, Section.TEAM.colour(), "screen.capitol.book.team_tab.claims",
+			tab(TEAM_TAB_CLAIMS, Section.TEAM.colour(), "screen.capitol.manager.team_tab.claims",
 				teamSubTab == TEAM_TAB_CLAIMS, () -> selectTeamSubTab(TEAM_TAB_CLAIMS))));
 	}
 
 	private CornerTab tab(int index, int colour, String labelKey, boolean open, Runnable onClick) {
-		return new CornerTab(index, rowLeft(), colour, Component.translatable(labelKey), open, onClick, null);
+		return tab(index, colour, Component.translatable(labelKey), open, onClick);
+	}
+
+	private CornerTab tab(int index, int colour, Component label, boolean open, Runnable onClick) {
+		return new CornerTab(index, rowLeft(), this.topPos + subTabY(), colour, label, open, onClick, null);
 	}
 
 	// One tab of the panel's own row, which starts inside the page rather than on its edge
 	private CornerTab panelTab(int index, String labelKey, boolean open, Runnable onClick) {
-		return new CornerTab(index, leftPos + DETAIL_LEFT, CAP_YELLOW, Component.translatable(labelKey),
-			open, onClick, null);
+		return new CornerTab(index, leftPos + DETAIL_LEFT, this.topPos + DETAIL_TABS_Y, CAP_YELLOW,
+			Component.translatable(labelKey), open, onClick, null);
 	}
 
 	private void addTabRow(List<CornerTab> tabs) {
@@ -936,11 +1344,17 @@ public class CapitolManagerMenu extends BookScreen {
 	// The Mail tabs toggle between the two
 	private void selectMailSubTab(int index) {
 		mailSubTab = mailSubTab == index ? -1 : index;
+		openMail = null;
+		mailBodyScroll.offset = 0;
+		mailTargetScroll.offset = 0;
+		lastClick = null;
+		// reopening the inbox asks for a fresh page, so mail that arrived since is in it
+		if (mailSubTab == MAIL_TAB_INBOX) requestedMailBox = null;
 		rebuild();
 	}
 
-	// the field filtering whichever list is showing
-	private SearchField searchField() {
+	// The field filtering whichever list the open section shows, so a placeholder can name it
+	private PaperField searchField() {
 		return selected == Section.SUBCLAIMS ? subClaimSearch : search;
 	}
 
@@ -956,7 +1370,7 @@ public class CapitolManagerMenu extends BookScreen {
 		dialogTab = null;
 		deleteConfirm = false;
 		dialogColour = CAP_BLACK;
-		dialogName = new DialogNameField("screen.capitol.book.subtab.dialog.name", TeamSubTab.MAX_NAME);
+		dialogName = dialogField("screen.capitol.manager.subtab.dialog.name", TeamSubTab.MAX_NAME);
 		dialogName.onEnter(this::submitDialog);
 		rebuild();
 		pendingFocus = dialogName;
@@ -970,7 +1384,7 @@ public class CapitolManagerMenu extends BookScreen {
 		dialogTab = tab;
 		deleteConfirm = false;
 		dialogColour = tab.colour();
-		dialogName = new DialogNameField("screen.capitol.book.subtab.dialog.name", TeamSubTab.MAX_NAME);
+		dialogName = dialogField("screen.capitol.manager.subtab.dialog.name", TeamSubTab.MAX_NAME);
 		dialogName.setValue(tab.name());
 		dialogName.onEnter(this::submitDialog);
 		rebuild();
@@ -1021,8 +1435,21 @@ public class CapitolManagerMenu extends BookScreen {
 		// a panel belongs to the list it was opened from, so leaving the section closes it
 		closeDetail();
 		detailScroll.offset = 0;
+		// the mail reader covers its page the same way, so it closes with it
+		if (section != Section.MAIL) {
+			openMail = null;
+			mailBodyScroll.offset = 0;
+		}
 		// the sub-claim section lands on the team's list rather than a bare page of tabs
 		if (section == Section.SUBCLAIMS && openSubTab < 0) openSubTab = SUBTAB_ALL;
+		if (section != Section.ROLES) {
+			openRoleId = null;
+			rolePicking = false;
+			roleDeleteArmed = false;
+			roleDialogOpen = false;
+			roleDialogName = null;
+			roleName = null;
+		}
 		rebuild();
 	}
 
@@ -1030,12 +1457,25 @@ public class CapitolManagerMenu extends BookScreen {
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
 		if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+			if (roleDialogOpen) {
+				closeRoleDialog();
+				return true;
+			}
+			if (selected == Section.ROLES && rolePicking) {
+				closeRolePicks();
+				return true;
+			}
 			if (dialogOpen) {
 				closeDialog();
 				return true;
 			}
 			if (prompt != null) {
 				closePrompt();
+				return true;
+			}
+			if (openMail != null) {
+				// the reader is a page of its own, so Escape leaves it rather than the whole Manager GUI
+				closeMail();
 				return true;
 			}
 		}
@@ -1052,7 +1492,7 @@ public class CapitolManagerMenu extends BookScreen {
 		}
 		if (sections.isEmpty()) {
 			// no team, so no ribbons either: say why the page is bare
-			Component note = Component.translatable("screen.capitol.book.no_team");
+			Component note = Component.translatable("screen.capitol.manager.no_team");
 			guiGraphics.drawString(this.font, note, this.leftPos + (PAGE_WIDTH - this.font.width(note)) / 2,
 				this.topPos + PAGE_HEIGHT / 2, LABEL_INK, true);
 		} else if (selected == Section.TEAM) {
@@ -1069,8 +1509,19 @@ public class CapitolManagerMenu extends BookScreen {
 			if (detailArrived()) rebuild();
 			renderSubClaims(guiGraphics, rowAt(mouseX, mouseY));
 			if (openSubClaim != null) renderPanel(guiGraphics, mouseX, mouseY);
+		} else if (selected == Section.ROLES) {
+			// the dialog dims the page and draws itself, so the list behind it is left bare
+			if (roleDialogOpen) return;
+			renderRoles(guiGraphics, mouseX, mouseY);
+		} else if (selected == Section.MAIL) {
+			// a pushed count belongs in the Inbox tab's tooltip, and a landed page belongs in the boxes
+			S2CInboxPage page = ClientMailCache.lastPage();
+			if (ClientMailCache.unread() != builtMailUnread || page != shownMailPage) {
+				shownMailPage = page;
+				rebuild();
+			}
+			renderMail(guiGraphics, rowAt(mouseX, mouseY));
 		}
-		// the Mail tabs hold nothing yet, so their pages stay bare too
 	}
 
 	// True once, when the server's copy of the open sub-claim's own bits has just landed
@@ -1114,7 +1565,7 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// Whether the Team section shows its own three tabs
 	private boolean teamHasTabs() {
-		return selected == Section.TEAM && Permission.MANAGE_TEAM.hasPermission(ClientBookState.permissions());
+		return selected == Section.TEAM && Permission.MANAGE_TEAM.hasPermission(ClientManagerState.permissions());
 	}
 
 	// Where the open section's field sits, and where its rows start
@@ -1128,21 +1579,39 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// Which row of the open section's list the mouse is on
 	private int rowAt(double mouseX, double mouseY) {
+		if (selected == Section.MAIL) return mailRowAt(mouseX, mouseY);
 		boolean subs = selected == Section.SUBCLAIMS;
 		return listRowAt(mouseX, mouseY, rowCount(), subs ? subClaimScroll : teamScroll, listY(), rowWidth());
 	}
 
 	// The index of the scrolled row under the mouse in one list, or -1 when it is on none
 	private int listRowAt(double mouseX, double mouseY, int total, Scroll scroll, int listY, int width) {
+		return listRowAt(mouseX, mouseY, total, scroll, listY, width, PAGE_HEIGHT - PAGE_INSET);
+	}
+
+	private int listRowAt(double mouseX, double mouseY, int total, Scroll scroll, int listY, int width,
+						  int bottomY) {
 		int x = rowLeft();
 		if (mouseX < x || mouseX >= x + width + HOVER_DROP) return -1;
-		int visible = visibleRows(listY, BAR_PITCH);
+		int visible = visibleRows(listY, BAR_PITCH, bottomY);
 		scroll.clamp(total, visible);
 		int y = this.topPos + listY;
 		for (int i = 0; i < visible && scroll.offset + i < total; i++, y += BAR_PITCH) {
 			if (mouseY >= y && mouseY < y + BAR_HEIGHT) return scroll.offset + i;
 		}
 		return -1;
+	}
+
+	// The Send page's target row under the mouse, or -1; the inbox boxes answer for themselves
+	private int mailRowAt(double mouseX, double mouseY) {
+		return mailTargetRowAt(mouseX, mouseY);
+	}
+
+	private int mailTargetRowAt(double mouseX, double mouseY) {
+		if (mailSubTab != MAIL_TAB_SEND) return -1;
+		if (mailKind != MailTargetKind.MEMBERS && mailKind != MailTargetKind.ROLES) return -1;
+		return listRowAt(mouseX, mouseY, mailTargetCount(), mailTargetScroll,
+			MAIL_TARGET_Y, ROW_WIDTH, MAIL_TARGET_BOTTOM);
 	}
 
 	// How wide the open section's rows are drawn: a mere tip while a sub-claim's panel is up
@@ -1152,8 +1621,24 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// Whether the mouse is over the open section's list rather than the panel or the ribbons
 	private boolean overList(int x, int y) {
+		if (selected == Section.MAIL) return overMailTargets(x, y);
 		return x >= rowLeft() && x < rowLeft() + rowWidth() + HOVER_DROP
 			&& y >= this.topPos + listY() && y < this.topPos + PAGE_HEIGHT - PAGE_INSET;
+	}
+
+	// The Send page's target band, which is the only mail list that can outgrow its space
+	private boolean overMailTargets(int x, int y) {
+		if (mailSubTab != MAIL_TAB_SEND) return false;
+		if (mailKind != MailTargetKind.MEMBERS && mailKind != MailTargetKind.ROLES) return false;
+		return x >= rowLeft() && x < rowLeft() + ROW_WIDTH + HOVER_DROP
+			&& y >= this.topPos + MAIL_TARGET_Y && y < this.topPos + MAIL_TARGET_BOTTOM;
+	}
+
+	// The reader's message area, where its wheel scrolls the body
+	private boolean overMailReader(int x, int y) {
+		return openMail != null
+			&& x >= this.leftPos + MAIL_PANEL_LEFT && x < this.leftPos + MAIL_PANEL_RIGHT
+			&& y >= this.topPos + MAIL_READER_TOP && y < this.topPos + MAIL_READER_BOTTOM;
 	}
 
 	// Whether the mouse is over the panel's own list, where its wheel scrolls and its rows answer
@@ -1222,7 +1707,7 @@ public class CapitolManagerMenu extends BookScreen {
 	// What a viewer who may not read a team-mate's sub-claim gets
 	private void renderGatedPanel(GuiGraphics guiGraphics, int left, int right, int top) {
 		roundRibbon(CAP_YELLOW).renderBlit(guiGraphics, (left + right - ROUND_WIDTH) / 2, top + 24);
-		Component note = Component.translatable("screen.capitol.book.panel.gated");
+		Component note = Component.translatable("screen.capitol.manager.panel.gated");
 		int lineY = top + 24 + ROUND_HEIGHT + 10;
 		for (String line : wrap(note.getString(), right - left - 10)) {
 			guiGraphics.drawString(this.font, line,
@@ -1244,12 +1729,12 @@ public class CapitolManagerMenu extends BookScreen {
 		}
 
 		int room = this.leftPos + DETAIL_RIGHT - textX - 3;
-		Component name = Component.translatable("screen.capitol.book.panel.name", row.name());
+		Component name = Component.translatable("screen.capitol.manager.panel.name", row.name());
 		guiGraphics.drawString(this.font, this.font.plainSubstrByWidth(name.getString(), room), textX, top, SEARCH_INK, false);
 
 		int lineY = top + 10;
 		if (!own) {
-			Component owner = Component.translatable("screen.capitol.book.panel.owner",
+			Component owner = Component.translatable("screen.capitol.manager.panel.owner",
 				row.ownerName() == null ? "?" : row.ownerName());
 			guiGraphics.drawString(this.font, this.font.plainSubstrByWidth(owner.getString(), room), textX, lineY, SEARCH_INK, false);
 			lineY += 10;
@@ -1259,7 +1744,7 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// A sub-claim's size in blocks: its length along x, its depth along z and its height
 	private static String sizeLine(SubClaimSummary row) {
-		return Component.translatable("screen.capitol.book.panel.size",
+		return Component.translatable("screen.capitol.manager.panel.size",
 			row.maxX() - row.minX() + 1, row.maxZ() - row.minZ() + 1, row.maxY() - row.minY() + 1).getString();
 	}
 
@@ -1347,6 +1832,8 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// Answers a click on one of the page's own rows
 	private boolean clickPageRows(int x, int y) {
+		if (selected == Section.MAIL) return clickMailRows(x, y);
+		if (selected == Section.ROLES) return clickRoleRows(x, y);
 		if (selected != Section.SUBCLAIMS) return false;
 		if (openSubClaim != null && canViewOpenSubClaim() && overPanelList(x, y)) {
 			int row = panelRowAt(x, y);
@@ -1374,6 +1861,23 @@ public class CapitolManagerMenu extends BookScreen {
 		return false;
 	}
 
+	// Answers a click on the Send page's tick-list
+	private boolean clickMailRows(int x, int y) {
+		if (mailSubTab != MAIL_TAB_SEND) return false;
+		int row = mailTargetRowAt(x, y);
+		if (row < 0 || row >= mailTargetCount()) return false;
+		if (mailKind == MailTargetKind.MEMBERS) {
+			S2CTeamDirectory.MemberRow member = mailMembers().get(row);
+			if (!mailRecipients.remove(member.uuid())) mailRecipients.add(member.uuid());
+			lastClick = null;
+			return true;
+		}
+		S2CTeamDirectory.RoleRow role = mailRoles().get(row);
+		if (!mailRoleIds.remove(role.id())) mailRoleIds.add(role.id());
+		lastClick = null;
+		return true;
+	}
+
 	// Flips one bit of whatever set the open tab shows
 	private void togglePermission(Permission permission, long bits) {
 		if (openSubClaim == null || !canManageOpenSubClaim()) return;
@@ -1395,6 +1899,11 @@ public class CapitolManagerMenu extends BookScreen {
 	// The list the cursor is over, so the wheel moves the one being pointed at
 	@Nullable
 	private Scroll scrollAt(int x, int y) {
+		if (selected == Section.ROLES) return roleScrollAt(x, y);
+		if (selected == Section.MAIL) {
+			if (overMailReader(x, y)) return mailBodyScroll;
+			return overMailTargets(x, y) ? mailTargetScroll : null;
+		}
 		if (canViewOpenSubClaim() && overPanelList(x, y)) return detailScroll;
 		if (!overList(x, y)) return null;
 		return selected == Section.SUBCLAIMS ? subClaimScroll : selected == Section.TEAM ? teamScroll : null;
@@ -1528,12 +2037,23 @@ public class CapitolManagerMenu extends BookScreen {
 
 	// Everyone in the team, alphabetical and narrowed by whatever is typed in the search bar
 	private List<S2CTeamDirectory.MemberRow> members() {
+		String query = searchField().getValue().trim().toLowerCase(Locale.ROOT);
+		return directoryMembers().stream()
+			.filter(member -> query.isEmpty() || member.name().toLowerCase(Locale.ROOT).contains(query))
+			.toList();
+	}
+
+	// The team's roles in hierarchy order, top first, exactly as the directory lists them
+	private List<S2CTeamDirectory.RoleRow> directoryRoles() {
+		S2CTeamDirectory directory = ClientTeamDirectoryCache.directory();
+		return directory == null ? List.of() : directory.roles();
+	}
+
+	// The team's members in name order, before any page's own filter is applied
+	private List<S2CTeamDirectory.MemberRow> directoryMembers() {
 		S2CTeamDirectory directory = ClientTeamDirectoryCache.directory();
 		if (directory == null) return List.of();
-
-		String query = searchField().getValue().trim().toLowerCase(Locale.ROOT);
 		return directory.members().stream()
-			.filter(member -> query.isEmpty() || member.name().toLowerCase(Locale.ROOT).contains(query))
 			.sorted(Comparator.comparing(member -> member.name().toLowerCase(Locale.ROOT)))
 			.toList();
 	}
@@ -1552,7 +2072,16 @@ public class CapitolManagerMenu extends BookScreen {
 		return custom >= 0 && custom < tabs.size() ? tabs.get(custom) : null;
 	}
 
-	// the colour a sub-tab wears
+	// A role's rank in the team: its place in the hierarchy, which is what Move up and down shift
+	private int roleRank(S2CTeamDirectory.RoleRow role) {
+		List<S2CTeamDirectory.RoleRow> roles = directoryRoles();
+		for (int i = 0; i < roles.size(); i++) {
+			if (roles.get(i).id() == role.id()) return i + 1;
+		}
+		return 0;
+	}
+
+	// The colour a sub-tab wears: the sheet's black for the team's list, its gold for the player's
 	private int subTabColour(int index) {
 		if (index == SUBTAB_ALL) return CAP_BLACK;
 		if (index == SUBTAB_MINE) return CAP_YELLOW;
@@ -1612,7 +2141,7 @@ public class CapitolManagerMenu extends BookScreen {
 		if (rows.isEmpty()) {
 			// a tucked list says nothing: the note would land across the panel the tip made room for
 			if (tucked) return;
-			Component note = Component.translatable("screen.capitol.book.subtab.empty");
+			Component note = Component.translatable("screen.capitol.manager.subtab.empty");
 			guiGraphics.drawString(this.font, note, x + (ROW_WIDTH - this.font.width(note)) / 2,
 				y, SEARCH_INK, false);
 			return;
@@ -1656,42 +2185,1068 @@ public class CapitolManagerMenu extends BookScreen {
 		guiGraphics.blit(skin, x, y, size, size, (float) FACE, (float) FACE, FACE, FACE, 64, 64);
 	}
 
-	// The team section's search bar
-	private final class SearchField extends TextInputInteractable {
+	// the mail section
 
-		private SearchField(String placeholderKey) {
-			super(SHEET.blit(BLANK_U, BLANK_V, ROW_WIDTH, BAR_HEIGHT), Component.translatable(placeholderKey),
-				0, 0, null, SEARCH_INK, true);
+	// The Mail page: the inbox boxes or the compose form, with the bare row of tabs between them
+	private void renderMail(GuiGraphics guiGraphics, int hovered) {
+		if (mailSubTab < 0) return;
+		if (mailSubTab == MAIL_TAB_INBOX) renderInbox(guiGraphics);
+		else renderCompose(guiGraphics, hovered);
+	}
+
+	// The inbox's boxes draw themselves; only the empty note belongs to the page
+	private void renderInbox(GuiGraphics guiGraphics) {
+		if (openMail == null && inboxMails().isEmpty()) {
+			mailNote(guiGraphics, "screen.capitol.manager.mail.empty", MAIL_TOP);
+		}
+	}
+
+	// The Send page: the open kind's name beside its tabs, then the targets its kind asks for
+	private void renderCompose(GuiGraphics guiGraphics, int hovered) {
+		List<MailTargetKind> kinds = mailKinds();
+		if (kinds.isEmpty()) {
+			mailNote(guiGraphics, "screen.capitol.manager.mail.no_kinds", MAIL_TOP);
+			return;
+		}
+		guiGraphics.drawString(this.font, Component.translatable(mailKind.labelKey()),
+			rowLeft() + kinds.size() * CAP_STEP + 9, this.topPos + MAIL_TOP + 3, SEARCH_INK, false);
+
+		if (mailKind == MailTargetKind.MEMBERS || mailKind == MailTargetKind.ROLES) {
+			renderMailTargets(guiGraphics, hovered);
+			if (mailTargetCount() == 0) mailNote(guiGraphics, "screen.capitol.manager.mail.no_targets", MAIL_TARGET_Y);
+		} else if (mailKind == MailTargetKind.WHOLE_TEAM) {
+			mailNote(guiGraphics, "screen.capitol.manager.mail.whole_team", MAIL_TARGET_Y);
+		}
+	}
+
+	// The Send page's tick-list: a face or a role name, and the tick that marks it as picked
+	private void renderMailTargets(GuiGraphics guiGraphics, int hovered) {
+		int total = mailTargetCount();
+		if (total == 0) return;
+		int x = rowLeft();
+		int y = this.topPos + MAIL_TARGET_Y;
+		int visible = mailTargetRows();
+		mailTargetScroll.clamp(total, visible);
+		for (int i = 0; i < visible && mailTargetScroll.offset + i < total; i++, y += BAR_PITCH) {
+			int index = mailTargetScroll.offset + i;
+			rowBlit(guiGraphics, x, y, index == hovered, Section.MAIL.colour());
+			if (mailKind == MailTargetKind.MEMBERS) {
+				S2CTeamDirectory.MemberRow member = mailMembers().get(index);
+				// the tick leads the row now, so the eye meets the control before the name
+				renderMailTick(guiGraphics, x + 4, y, mailRecipients.contains(member.uuid()));
+				renderMailMember(guiGraphics, member, x, y);
+			} else {
+				S2CTeamDirectory.RoleRow role = mailRoles().get(index);
+				renderMailTick(guiGraphics, x + 4, y, mailRoleIds.contains(role.id()));
+				renderMailRole(guiGraphics, role, x, y);
+			}
+		}
+	}
+
+	// A member target: the face the team list uses, then the name, with room left for the tick
+	private void renderMailMember(GuiGraphics guiGraphics, S2CTeamDirectory.MemberRow member, int x, int y) {
+		// the tick owns the row's lead, so the face starts just past it
+		int faceX = x + 4 + MAIL_TICK + 4;
+		renderFace(guiGraphics, member.uuid(), faceX, y + (BAR_HEIGHT - FACE) / 2, FACE);
+		int textX = faceX + FACE + ROW_GAP;
+		String name = this.font.plainSubstrByWidth(member.name(), x + ROW_WIDTH - 6 - textX);
+		guiGraphics.drawString(this.font, name, textX, y + (BAR_HEIGHT - this.font.lineHeight) / 2 + 1,
+			LABEL_INK, true);
+	}
+
+	// A role target: its name, and how many members the group would reach
+	private void renderMailRole(GuiGraphics guiGraphics, S2CTeamDirectory.RoleRow role, int x, int y) {
+		int textY = y + (BAR_HEIGHT - this.font.lineHeight) / 2 + 1;
+		// the tick sits before the rank, so a picked role reads at a glance
+		String rank = "#" + roleRank(role);
+		int rankX = x + 4 + MAIL_TICK + 4;
+		guiGraphics.drawString(this.font, rank, rankX, textY, LABEL_INK, false);
+		int nameX = rankX + this.font.width(rank) + 4;
+		String count = String.valueOf(role.memberCount());
+		int countX = x + ROW_WIDTH - 6 - this.font.width(count);
+		String name = this.font.plainSubstrByWidth(role.name(), countX - nameX - 4);
+		guiGraphics.drawString(this.font, name, nameX, textY, LABEL_INK, true);
+		guiGraphics.drawString(this.font, count, countX, textY, LABEL_INK, false);
+	}
+
+	// A box whose inside fills green once its target is picked, so a ticked row reads at a glance
+	private void renderMailTick(GuiGraphics guiGraphics, int x, int y, boolean on) {
+		int top = y + (BAR_HEIGHT - MAIL_TICK) / 2;
+		// the frame stays the same ink either way, so a ticked box is the same size as an empty one
+		guiGraphics.fill(x, top, x + MAIL_TICK + 1, top + MAIL_TICK + 1, LABEL_INK);
+		guiGraphics.fill(x + 1, top + 1, x + MAIL_TICK, top + MAIL_TICK, on ? TICK_GREEN : 0xFF1E1B18);
+	}
+
+	// A line of the page's own ink, used for every mail page that has nothing to list
+	private void mailNote(GuiGraphics guiGraphics, String key, int y) {
+		Component note = Component.translatable(key);
+		String text = this.font.plainSubstrByWidth(note.getString(), ROW_WIDTH - 6);
+		guiGraphics.drawString(this.font, text, rowLeft() + 3, this.topPos + y + 3, SEARCH_INK, false);
+	}
+
+	// The name a mail box's tooltip shows: its sender, or their team for system mail
+	private static String mailSender(MailSummary mail) {
+		return mail.senderName() != null ? mail.senderName()
+			: mail.teamName() != null ? mail.teamName() : "-";
+	}
+
+	// One inbox message: a rounded paper box carrying its subject and unread dot
+	private final class MailBox implements Interactable {
+
+		private final int index;
+		private final MailSummary mail;
+		private boolean hovered;
+
+		private MailBox(int index, MailSummary mail) {
+			this.index = index;
+			this.mail = mail;
 		}
 
 		@Override
 		public int getX() {
-			return rowLeft();
+			return leftPos + INBOX_LEFT;
 		}
 
 		@Override
 		public int getY() {
-			return topPos + searchY();
+			return topPos + MAIL_TOP + index * (INBOX_BOX_HEIGHT + INBOX_GAP);
 		}
 
 		@Override
-		public void setX(int x) {}
+		public void setX(int x) {
+		}
 
 		@Override
-		public void setY(int y) {}
+		public void setY(int y) {
+		}
+
+		// the page is rebuilt around the cache, so the boxes have no hidden state to keep
+		@Override
+		public void hide() {
+		}
+
+		@Override
+		public void show() {
+		}
+
+		@Override
+		public boolean isHidden() {
+			return false;
+		}
+
+		@Override
+		public BoundingBox getBoundingBox() {
+			int x = getX();
+			int y = getY();
+			return new BoundingBox(x, y, x + INBOX_WIDTH, y + INBOX_BOX_HEIGHT);
+		}
 
 		@Override
 		public void render(GuiGraphics guiGraphics) {
 			int x = getX();
 			int y = getY();
-			// a one-pixel ink frame around a lighter parchment
-			guiGraphics.fill(x, y, x + ROW_WIDTH, y + BAR_HEIGHT, SEARCH_EDGE);
-			guiGraphics.fill(x + 1, y + 1, x + ROW_WIDTH - 1, y + BAR_HEIGHT - 1, SEARCH_FILL);
-			super.render(guiGraphics);
+			int right = x + INBOX_WIDTH;
+			int bottom = y + INBOX_BOX_HEIGHT;
+			int fill = hovered ? 0xFFFFF6DD : SEARCH_FILL;
+			int edge = hovered ? SEARCH_INK : SEARCH_EDGE;
+
+			// the paper is inset at the corners, so the rim reads as a curved outline
+			guiGraphics.fill(x + 2, y + 1, right - 2, bottom - 1, fill);
+			guiGraphics.fill(x + 1, y + 2, right - 1, bottom - 2, fill);
+			guiGraphics.fill(x + 2, y, right - 2, y + 1, edge);
+			guiGraphics.fill(x + 2, bottom - 1, right - 2, bottom, edge);
+			guiGraphics.fill(x, y + 2, x + 1, bottom - 2, edge);
+			guiGraphics.fill(right - 1, y + 2, right, bottom - 2, edge);
+			guiGraphics.fill(x + 1, y + 1, x + 2, y + 2, edge);
+			guiGraphics.fill(right - 2, y + 1, right - 1, y + 2, edge);
+			guiGraphics.fill(x + 1, bottom - 2, x + 2, bottom - 1, edge);
+			guiGraphics.fill(right - 2, bottom - 2, right - 1, bottom - 1, edge);
+
+			int textX = x + 7;
+			if (!mail.read()) {
+				int dotY = y + (INBOX_BOX_HEIGHT - MAIL_UNREAD) / 2;
+				guiGraphics.fill(textX, dotY, textX + MAIL_UNREAD, dotY + MAIL_UNREAD, SEARCH_EDGE);
+				textX += MAIL_UNREAD + 3;
+			}
+			int textY = y + (INBOX_BOX_HEIGHT - font.lineHeight) / 2 + 1;
+			String subject = font.plainSubstrByWidth(mail.subject(), Math.max(8, right - textX - 4));
+			guiGraphics.drawString(font, subject, textX, textY, SEARCH_INK, !mail.read());
+		}
+
+		@Override
+		public void hovered(int x, int y) {
+			if (modalOpen()) return;
+			hovered = true;
+		}
+
+		@Override
+		public void hoverLeave(int x, int y) {
+			hovered = false;
+		}
+
+		@Override
+		public Interactable clickStart(int x, int y) {
+			if (modalOpen()) return null;
+			toggleMail(mail);
+			return this;
+		}
+
+		@Override
+		public @Nullable Component tooltip() {
+			return modalOpen() ? null
+				: Component.translatable("screen.capitol.manager.mail.from", mailSender(mail));
 		}
 	}
 
-	//sub-tabs
+	// The reader: a parchment sheet over the list with the subject
+	private final class MailReader implements Interactable {
+
+		@Override
+		public int getX() {
+			return leftPos + MAIL_PANEL_LEFT;
+		}
+
+		@Override
+		public int getY() {
+			return topPos + MAIL_PANEL_TOP;
+		}
+
+		@Override
+		public void setX(int x) {
+		}
+
+		@Override
+		public void setY(int y) {
+		}
+
+		@Override
+		public void hide() {
+		}
+
+		@Override
+		public void show() {
+		}
+
+		@Override
+		public boolean isHidden() {
+			return false;
+		}
+
+		@Override
+		public BoundingBox getBoundingBox() {
+			return new BoundingBox(getX(), getY(),
+				leftPos + MAIL_PANEL_RIGHT, topPos + MAIL_PANEL_BOTTOM);
+		}
+
+		@Override
+		public Interactable clickStart(int x, int y) {
+			return this;
+		}
+
+		@Override
+		public void render(GuiGraphics guiGraphics) {
+			MailSummary row = openMail;
+			if (row == null) return;
+			int left = leftPos + MAIL_PANEL_LEFT;
+			int right = leftPos + MAIL_PANEL_RIGHT;
+			int top = topPos + MAIL_PANEL_TOP;
+			int bottom = topPos + MAIL_PANEL_BOTTOM;
+			guiGraphics.fill(left, top, right, bottom, SEARCH_FILL);
+			guiGraphics.fill(left, top, right, top + 1, SEARCH_EDGE);
+			guiGraphics.fill(left, bottom - 1, right, bottom, SEARCH_EDGE);
+			guiGraphics.fill(left, top, left + 1, bottom, SEARCH_EDGE);
+			guiGraphics.fill(right - 1, top, right, bottom, SEARCH_EDGE);
+
+			int textX = left + 5;
+			int lineY = top + 5;
+			// a long subject takes two lines at most, so the from/date line keeps its place above the body
+			List<String> title = wrap(row.subject(), MAIL_READER_WIDTH);
+			for (int i = 0; i < Math.min(2, title.size()); i++, lineY += PROMPT_LINE_PITCH) {
+				guiGraphics.drawString(font, title.get(i), textX, lineY, SEARCH_INK, false);
+			}
+
+			S2CMailBody body = ClientMailCache.openMail();
+			boolean landed = body != null && body.id() == row.id();
+			String from = landed ? body.senderName() : row.senderName();
+			String team = landed ? body.teamName() : row.teamName();
+			String who = from == null ? (team == null ? "-" : team)
+				: team == null ? from : from + " (" + team + ")";
+			Component date = Component.literal(MAIL_DATE.format(
+				Instant.ofEpochMilli(row.sentAt()).atZone(ZoneId.systemDefault())));
+			int metaY = top + 5 + 2 * PROMPT_LINE_PITCH;
+			Component fromLine = Component.translatable("screen.capitol.manager.mail.from", who);
+			guiGraphics.drawString(font, font.plainSubstrByWidth(fromLine.getString(), MAIL_READER_WIDTH),
+				textX, metaY, SEARCH_INK, false);
+			// the date gets its own line, so a long sender (and their team) is not squeezed against it
+			guiGraphics.drawString(font, date, textX, metaY + PROMPT_LINE_PITCH, MUTED_INK, false);
+
+			if (!landed) {
+				guiGraphics.drawString(font, Component.translatable("screen.capitol.manager.mail.loading"),
+					textX, topPos + MAIL_READER_TOP, MUTED_INK, false);
+				return;
+			}
+			List<String> lines = mailReaderLines();
+			int visible = visibleRows(MAIL_READER_TOP, PROMPT_LINE_PITCH, MAIL_READER_BOTTOM);
+			mailBodyScroll.clamp(lines.size(), visible);
+			int y = topPos + MAIL_READER_TOP;
+			for (int i = 0; i < visible && mailBodyScroll.offset + i < lines.size(); i++, y += PROMPT_LINE_PITCH) {
+				guiGraphics.drawString(font, lines.get(mailBodyScroll.offset + i), textX, y, SEARCH_INK, false);
+			}
+		}
+	}
+
+	// A paper recess in the page, used by every field the Manager GUI has
+	private final class PaperField extends TextInputInteractable {
+
+		private final IntSupplier x;
+		private final IntSupplier y;
+		private final int width;
+		private final int height;
+		private final int lines;
+		private final Component placeholder;
+
+		private PaperField(String placeholderKey, int maxLength, IntSupplier x, IntSupplier y, int width) {
+			this(placeholderKey, maxLength, x, y, width, BAR_HEIGHT, 1);
+		}
+
+		private PaperField(String placeholderKey, int maxLength, IntSupplier x, IntSupplier y,
+						   int width, int height, int lines) {
+			super(SHEET.blit(BLANK_U, BLANK_V, ROW_WIDTH, BAR_HEIGHT).stretchedTo(width, height),
+				Component.translatable(placeholderKey), 0, 0, null, SEARCH_INK, true);
+			this.x = x;
+			this.y = y;
+			this.width = width;
+			this.height = height;
+			this.lines = lines;
+			this.placeholder = Component.translatable(placeholderKey);
+			maxLength(maxLength);
+		}
+
+		@Override
+		public int getX() {
+			return x.getAsInt();
+		}
+
+		@Override
+		public int getY() {
+			return y.getAsInt();
+		}
+
+		@Override
+		public void setX(int x) {
+		}
+
+		@Override
+		public void setY(int y) {
+		}
+
+		@Override
+		public void render(GuiGraphics guiGraphics) {
+			int fieldX = getX();
+			int fieldY = getY();
+			// a one-pixel ink frame around a lighter parchment, so it sits in the page's theme
+			guiGraphics.fill(fieldX, fieldY, fieldX + width, fieldY + height, SEARCH_EDGE);
+			guiGraphics.fill(fieldX + 1, fieldY + 1, fieldX + width - 1, fieldY + height - 1, SEARCH_FILL);
+			if (lines == 1) {
+				super.render(guiGraphics);
+				return;
+			}
+			renderWrapped(guiGraphics, fieldX + 3, fieldY + 3);
+		}
+
+		// A multi-line field draws whole wrapped lines and parks its caret at the end of them
+		private void renderWrapped(GuiGraphics guiGraphics, int textX, int lineY) {
+			String value = getValue();
+			boolean active = isActive();
+			boolean blink = active && (System.currentTimeMillis() / 500) % 2 == 0;
+			if (value.isEmpty()) {
+				guiGraphics.drawString(font, placeholder, textX, lineY, gray, true);
+				if (blink) guiGraphics.drawString(font, "_", textX, lineY, SEARCH_INK, true);
+				return;
+			}
+			var rows = font.split(Component.literal(value), width - 6);
+			int first = Math.max(0, rows.size() - lines);
+			for (int i = first; i < rows.size(); i++, lineY += font.lineHeight) {
+				guiGraphics.drawString(font, rows.get(i), textX, lineY, SEARCH_INK, true);
+			}
+			if (blink) {
+				guiGraphics.drawString(font, "_", textX + font.width(rows.getLast()),
+					lineY - font.lineHeight, SEARCH_INK, true);
+			}
+		}
+	}
+
+	// A dialog's one field: the page's paper recess, sized to the panel it sits in
+	private PaperField dialogField(String placeholderKey, int maxLength) {
+		return new PaperField(placeholderKey, maxLength,
+			() -> leftPos + (PAGE_WIDTH - DIALOG_WIDTH) / 2 + 4,
+			() -> topPos + DIALOG_TOP + PROMPT_ROW_Y,
+			DIALOG_WIDTH - 8);
+	}
+
+	// the Roles section
+
+	// The role whose page is open, looked up fresh so a server update never leaves a stale copy
+	@Nullable
+	private S2CTeamDirectory.RoleRow openRole() {
+		if (openRoleId == null) return null;
+		for (S2CTeamDirectory.RoleRow role : directoryRoles()) {
+			if (role.id() == openRoleId) return role;
+		}
+		return null;
+	}
+
+	// Whether this viewer may change roles at all; the server has the final say on every action
+	private boolean canManageRoles() {
+		S2CTeamDirectory directory = ClientTeamDirectoryCache.directory();
+		return directory != null && directory.canManageRoles();
+	}
+
+	// The owner role is fixed for everyone, ops included, so its fields are never offered
+	private boolean roleEditable(S2CTeamDirectory.RoleRow role) {
+		return canManageRoles() && !TeamRole.OWNER_SYSTEM_KEY.equals(role.systemKey());
+	}
+
+	// The members the picker offers: everyone but the owner, whose roles cannot be touched
+	private List<S2CTeamDirectory.MemberRow> pickableMembers() {
+		return directoryMembers().stream().filter(member -> !member.owner()).toList();
+	}
+
+	private static boolean holdsRole(S2CTeamDirectory.MemberRow member, int roleId) {
+		for (S2CTeamDirectory.RoleChip chip : member.roles()) {
+			if (chip.id() == roleId) return true;
+		}
+		return false;
+	}
+
+	// The rename field's width: the page, less its ink margin and the Save chip beside it
+	private int roleFieldWidth() {
+		return ROLE_RIGHT - (PAGE_INSET + 1) - chipWidth("screen.capitol.manager.roles.save") - 5;
+	}
+
+	// The Roles section: its list with the chip that makes a role
+	private void addRolePage() {
+		if (roleDialogOpen) {
+			addInteractable(new RoleDialog());
+			if (roleDialogName != null) {
+				roleDialogName.init(this);
+				addInteractable(roleDialogName);
+			}
+			return;
+		}
+
+		S2CTeamDirectory.RoleRow role = openRole();
+		if (role == null) {
+			addInteractable(new RolePlus());
+			addInteractable(new Scrollbar(roleScroll, () -> directoryRoles().size(),
+				this.leftPos + ROLE_RIGHT + 1, this.topPos + ROLE_TOP,
+				this.topPos + PAGE_HEIGHT - PAGE_INSET, BAR_PITCH));
+			return;
+		}
+
+		int x = this.leftPos + PAGE_INSET;
+		int y = this.topPos + ROLE_TOP;
+		if (rolePicking) {
+			addInteractable(control(x, y, "screen.capitol.manager.roles.back", this::closeRolePicks));
+			int addX = x + chipWidth("screen.capitol.manager.roles.back") + 3;
+			addInteractable(new PanelChip(addX, y, chipWidth("screen.capitol.manager.roles.add_players"),
+				"screen.capitol.manager.roles.add_players", this::applyRolePicks, () -> !rolePicks.isEmpty()));
+			addInteractable(new Scrollbar(rolePickScroll, () -> pickableMembers().size(),
+				this.leftPos + ROLE_RIGHT + 1, this.topPos + ROLE_PICK_Y,
+				this.topPos + PAGE_HEIGHT - PAGE_INSET, BAR_PITCH));
+			return;
+		}
+
+		addInteractable(control(x, y, "screen.capitol.manager.roles.back", this::closeRole));
+		boolean custom = role.systemKey() == null;
+		if (custom) {
+			int upX = x + chipWidth("screen.capitol.manager.roles.back") + 3;
+			addInteractable(control(upX, y, "screen.capitol.manager.roles.up", () -> moveRole(role, 1)));
+			int downX = upX + chipWidth("screen.capitol.manager.roles.up") + 3;
+			addInteractable(control(downX, y, "screen.capitol.manager.roles.down", () -> moveRole(role, -1)));
+		}
+		String deleteKey = roleDeleteArmed
+			? "screen.capitol.manager.roles.delete_ask"
+			: "screen.capitol.manager.roles.delete";
+		addInteractable(new PanelChip(this.leftPos + ROLE_RIGHT - chipWidth(deleteKey), y,
+			chipWidth(deleteKey), deleteKey, this::pressDelete));
+
+		if (roleEditable(role) && roleName != null) {
+			addField(roleName);
+			addInteractable(control(this.leftPos + ROLE_RIGHT - chipWidth("screen.capitol.manager.roles.save"),
+				this.topPos + ROLE_NAME_Y, "screen.capitol.manager.roles.save", this::renameRole));
+			for (int i = 0; i < ROLE_COLOURS.length; i++) addInteractable(new RoleSwatch(i, role));
+		}
+
+		if (custom) addInteractable(control(x, this.topPos + ROLE_BUTTON_Y,
+			"screen.capitol.manager.roles.members", this::openRolePicks));
+
+		addInteractable(new Scrollbar(rolePermScroll, () -> PERMISSIONS.size(),
+			this.leftPos + ROLE_RIGHT + 1, this.topPos + ROLE_TOGGLES_Y,
+			this.topPos + ROLE_TOGGLES_BOTTOM, TOGGLE_PITCH));
+	}
+
+	// The list's own row band, the picker's, and the switches' - the three the page can scroll
+	private int roleListRowAt(double mouseX, double mouseY) {
+		return listRowAt(mouseX, mouseY, directoryRoles().size(), roleScroll, ROLE_TOP, ROW_WIDTH,
+			PAGE_HEIGHT - PAGE_INSET);
+	}
+
+	private int rolePickRowAt(double mouseX, double mouseY) {
+		return listRowAt(mouseX, mouseY, pickableMembers().size(), rolePickScroll, ROLE_PICK_Y, ROW_WIDTH,
+			PAGE_HEIGHT - PAGE_INSET);
+	}
+
+	private int roleToggleRowAt(double mouseX, double mouseY) {
+		if (mouseX < this.leftPos + PAGE_INSET || mouseX >= this.leftPos + ROLE_RIGHT) return -1;
+		if (mouseY < this.topPos + ROLE_TOGGLES_Y || mouseY >= this.topPos + ROLE_TOGGLES_BOTTOM) return -1;
+		int visible = visibleRows(ROLE_TOGGLES_Y, TOGGLE_PITCH, ROLE_TOGGLES_BOTTOM);
+		rolePermScroll.clamp(PERMISSIONS.size(), visible);
+		int y = this.topPos + ROLE_TOGGLES_Y;
+		for (int i = 0; i < visible && rolePermScroll.offset + i < PERMISSIONS.size(); i++, y += TOGGLE_PITCH) {
+			if (mouseY >= y && mouseY < y + TOGGLE_HEIGHT) return rolePermScroll.offset + i;
+		}
+		return -1;
+	}
+
+	// The wheel's list on this page: its roles, the picker's members, or the open role's switches
+	@Nullable
+	private Scroll roleScrollAt(int x, int y) {
+		S2CTeamDirectory.RoleRow role = openRole();
+		if (role == null) return overRoleBand(ROLE_TOP, x, y) ? roleScroll : null;
+		if (rolePicking) return overRoleBand(ROLE_PICK_Y, x, y) ? rolePickScroll : null;
+		if (x < this.leftPos + PAGE_INSET || x >= this.leftPos + ROLE_RIGHT) return null;
+		if (y < this.topPos + ROLE_TOGGLES_Y || y >= this.topPos + ROLE_TOGGLES_BOTTOM) return null;
+		return rolePermScroll;
+	}
+
+	private boolean overRoleBand(int topY, int x, int y) {
+		return x >= rowLeft() && x < rowLeft() + ROW_WIDTH + HOVER_DROP
+			&& y >= this.topPos + topY && y < this.topPos + PAGE_HEIGHT - PAGE_INSET;
+	}
+
+	// A click on a role row opens it; a click in the picker ticks or unticks that member
+	private boolean clickRoleRows(int x, int y) {
+		if (roleDialogOpen) return false;
+		S2CTeamDirectory.RoleRow role = openRole();
+		if (role == null) {
+			int row = roleListRowAt(x, y);
+			if (row < 0 || row >= directoryRoles().size()) return false;
+			showRole(directoryRoles().get(row));
+			return true;
+		}
+		if (!rolePicking) return false;
+		int row = rolePickRowAt(x, y);
+		List<S2CTeamDirectory.MemberRow> picks = pickableMembers();
+		if (row < 0 || row >= picks.size()) return false;
+		UUID player = picks.get(row).uuid();
+		if (!rolePicks.remove(player)) rolePicks.add(player);
+		lastClick = null;
+		return true;
+	}
+
+	// Opens a role's own page, with its name already in the field
+	private void showRole(S2CTeamDirectory.RoleRow role) {
+		openRoleId = role.id();
+		rolePicking = false;
+		roleDeleteArmed = false;
+		rolePermScroll.offset = 0;
+		rolePickScroll.offset = 0;
+		roleName = new PaperField("screen.capitol.manager.roles.name", RoleRules.NAME_MAX_LENGTH,
+			() -> this.leftPos + PAGE_INSET + 1, () -> this.topPos + ROLE_NAME_Y, roleFieldWidth());
+		roleName.setValue(role.name());
+		roleName.onEnter(this::renameRole);
+		rebuild();
+	}
+
+	private void closeRole() {
+		openRoleId = null;
+		rolePicking = false;
+		roleDeleteArmed = false;
+		roleName = null;
+		lastClick = null;
+		rebuild();
+	}
+
+	// Swaps the role's page for the team's members, the ones already holding it ticked
+	private void openRolePicks() {
+		S2CTeamDirectory.RoleRow role = openRole();
+		if (role == null) return;
+		rolePicking = true;
+		roleDeleteArmed = false;
+		rolePicks.clear();
+		for (S2CTeamDirectory.MemberRow member : pickableMembers()) {
+			if (holdsRole(member, role.id())) rolePicks.add(member.uuid());
+		}
+		rolePickScroll.offset = 0;
+		rebuild();
+	}
+
+	private void closeRolePicks() {
+		rolePicking = false;
+		lastClick = null;
+		rebuild();
+	}
+
+	// Sends one assignment per member whose tick no longer matches what they hold
+	private void applyRolePicks() {
+		S2CTeamDirectory.RoleRow role = openRole();
+		if (role == null) return;
+		for (S2CTeamDirectory.MemberRow member : pickableMembers()) {
+			boolean wanted = rolePicks.contains(member.uuid());
+			if (wanted == holdsRole(member, role.id())) continue;
+			PacketDistributor.sendToServer(new C2SAssignRole(member.uuid(), role.id(), wanted));
+		}
+		rolePicking = false;
+		rebuild();
+	}
+
+	private void renameRole() {
+		S2CTeamDirectory.RoleRow role = openRole();
+		if (role == null || roleName == null) return;
+		String name = roleName.getValue().trim();
+		if (name.isEmpty() || name.equals(role.name())) return;
+		PacketDistributor.sendToServer(new C2SEditRole(role.id(), name, 0, 0, C2SEditRole.MASK_NAME));
+	}
+
+	private void setRoleColour(S2CTeamDirectory.RoleRow role, int colour) {
+		PacketDistributor.sendToServer(new C2SEditRole(role.id(), "", ROLE_COLOURS[colour], 0,
+			C2SEditRole.MASK_COLOR));
+	}
+
+	private void moveRole(S2CTeamDirectory.RoleRow role, int delta) {
+		PacketDistributor.sendToServer(new C2SMoveRole(role.id(), delta));
+	}
+
+	// Delete asks once more before it sends, and the chip's own label carries the question
+	private void pressDelete() {
+		S2CTeamDirectory.RoleRow role = openRole();
+		if (role == null) return;
+		if (!roleDeleteArmed) {
+			roleDeleteArmed = true;
+			rebuild();
+			return;
+		}
+		PacketDistributor.sendToServer(new C2SDeleteRole(role.id()));
+		closeRole();
+	}
+
+	private void openRoleDialog() {
+		roleDialogOpen = true;
+		roleDialogColour = 0;
+		roleDialogName = dialogField("screen.capitol.manager.roles.dialog.name", RoleRules.NAME_MAX_LENGTH);
+		roleDialogName.onEnter(this::submitRoleDialog);
+		rebuild();
+		pendingFocus = roleDialogName;
+	}
+
+	private void closeRoleDialog() {
+		roleDialogOpen = false;
+		roleDialogName = null;
+		lastClick = null;
+		rebuild();
+	}
+
+	// New roles start with no permissions, so nothing is handed out by accident
+	private void submitRoleDialog() {
+		if (roleDialogName == null) return;
+		String name = roleDialogName.getValue().trim();
+		if (name.isEmpty()) return;
+		PacketDistributor.sendToServer(new C2SCreateRole(name, ROLE_COLOURS[roleDialogColour], 0));
+		closeRoleDialog();
+	}
+
+	// The page under the ribbon: the list, the open role, or the open role's picker
+	private void renderRoles(GuiGraphics guiGraphics, int mouseX, int mouseY) {
+		S2CTeamDirectory.RoleRow role = openRole();
+		if (role == null) {
+			renderRoleList(guiGraphics, roleListRowAt(mouseX, mouseY));
+			return;
+		}
+		if (rolePicking) {
+			renderRolePicks(guiGraphics, rolePickRowAt(mouseX, mouseY));
+			return;
+		}
+		renderRoleDetail(guiGraphics, role, roleToggleRowAt(mouseX, mouseY));
+	}
+
+	// The team's roles, each with its rank, its own colour and how many members hold it
+	private void renderRoleList(GuiGraphics guiGraphics, int hovered) {
+		List<S2CTeamDirectory.RoleRow> rows = directoryRoles();
+		int x = rowLeft();
+		int visible = visibleRows(ROLE_TOP, BAR_PITCH);
+		roleScroll.clamp(rows.size(), visible);
+		if (rows.isEmpty()) {
+			mailNote(guiGraphics, "screen.capitol.manager.roles.empty", ROLE_TOP);
+			return;
+		}
+		int y = this.topPos + ROLE_TOP;
+		for (int i = 0; i < visible && roleScroll.offset + i < rows.size(); i++, y += BAR_PITCH) {
+			int index = roleScroll.offset + i;
+			S2CTeamDirectory.RoleRow role = rows.get(index);
+			rowBlit(guiGraphics, x, y, index == hovered, Section.ROLES.colour());
+			renderRoleRow(guiGraphics, role, index + 1, x, y);
+		}
+	}
+
+	// One role of the list: its rank, a chip of its own colour, its name and its member count
+	private void renderRoleRow(GuiGraphics guiGraphics, S2CTeamDirectory.RoleRow role, int rank, int x, int y) {
+		int textY = y + (BAR_HEIGHT - this.font.lineHeight) / 2 + 1;
+		String rankText = rank + ".";
+		guiGraphics.drawString(this.font, rankText, x + 4, textY, LABEL_INK, true);
+		int swatchX = x + 4 + this.font.width(rankText) + 4;
+		guiGraphics.fill(swatchX, y + (BAR_HEIGHT - ROLE_SWATCH) / 2,
+			swatchX + ROLE_SWATCH, y + (BAR_HEIGHT + ROLE_SWATCH) / 2, 0xFF000000 | role.color());
+		int nameX = swatchX + ROLE_SWATCH + 4;
+		String count = String.valueOf(role.memberCount());
+		int countX = x + ROW_WIDTH - 6 - this.font.width(count);
+		String name = this.font.plainSubstrByWidth(role.name(), Math.max(8, countX - nameX - 4));
+		guiGraphics.drawString(this.font, name, nameX, textY, LABEL_INK, true);
+		guiGraphics.drawString(this.font, count, countX, textY, LABEL_INK, false);
+	}
+
+	// The picker: the team's members with the tick that adds each of them when Add is pressed
+	private void renderRolePicks(GuiGraphics guiGraphics, int hovered) {
+		List<S2CTeamDirectory.MemberRow> rows = pickableMembers();
+		int x = rowLeft();
+		int visible = visibleRows(ROLE_PICK_Y, BAR_PITCH);
+		rolePickScroll.clamp(rows.size(), visible);
+		if (rows.isEmpty()) {
+			mailNote(guiGraphics, "screen.capitol.manager.roles.no_members", ROLE_PICK_Y);
+			return;
+		}
+		int y = this.topPos + ROLE_PICK_Y;
+		for (int i = 0; i < visible && rolePickScroll.offset + i < rows.size(); i++, y += BAR_PITCH) {
+			int index = rolePickScroll.offset + i;
+			S2CTeamDirectory.MemberRow member = rows.get(index);
+			rowBlit(guiGraphics, x, y, index == hovered, Section.ROLES.colour());
+			renderMailTick(guiGraphics, x + 4, y, rolePicks.contains(member.uuid()));
+			renderMailMember(guiGraphics, member, x, y);
+		}
+	}
+
+	// The open role: its title and rank, its name field, its colours, then all of its switches
+	private void renderRoleDetail(GuiGraphics guiGraphics, S2CTeamDirectory.RoleRow role, int hovered) {
+		int left = this.leftPos + PAGE_INSET;
+		int right = this.leftPos + ROLE_RIGHT;
+
+		Component title = Component.translatable("screen.capitol.manager.roles.detail", role.name());
+		guiGraphics.drawString(this.font, this.font.plainSubstrByWidth(title.getString(), right - left - 54),
+			left + 1, this.topPos + ROLE_TITLE_Y, SEARCH_INK, false);
+		Component rank = Component.translatable("screen.capitol.manager.roles.rank",
+			roleRank(role), directoryRoles().size());
+		guiGraphics.drawString(this.font, rank, right - this.font.width(rank),
+			this.topPos + ROLE_TITLE_Y, SEARCH_INK, false);
+
+		if (roleName != null) {
+			guiGraphics.fill(roleName.getX() - 1, roleName.getY() - 1,
+				roleName.getX() + roleFieldWidth() + 1, roleName.getY() + BAR_HEIGHT + 1, SEARCH_EDGE);
+		}
+
+		boolean editable = roleEditable(role);
+		int visible = visibleRows(ROLE_TOGGLES_Y, TOGGLE_PITCH, ROLE_TOGGLES_BOTTOM);
+		rolePermScroll.clamp(PERMISSIONS.size(), visible);
+		int y = this.topPos + ROLE_TOGGLES_Y;
+		for (int i = 0; i < visible && rolePermScroll.offset + i < PERMISSIONS.size(); i++, y += TOGGLE_PITCH) {
+			int index = rolePermScroll.offset + i;
+			renderToggleRow(guiGraphics, PERMISSIONS.get(index), role.permissions(), editable,
+				index == hovered, y, left, right);
+		}
+	}
+
+	// The chip that adds a role: the sub-tab row's plus, on the Roles page's own top line
+	private final class RolePlus implements Interactable {
+
+		private boolean hovered;
+
+		@Override
+		public int getX() {
+			return leftPos + PAGE_WIDTH - PAGE_INSET - PLUS_WIDTH;
+		}
+
+		@Override
+		public int getY() {
+			return topPos + ROLE_TOP - (hovered ? CAP_LIFT : 0);
+		}
+
+		@Override
+		public void setX(int x) {
+		}
+
+		@Override
+		public void setY(int y) {
+		}
+
+		@Override
+		public void hide() {
+		}
+
+		@Override
+		public void show() {
+		}
+
+		@Override
+		public boolean isHidden() {
+			return false;
+		}
+
+		@Override
+		public BoundingBox getBoundingBox() {
+			int x = getX();
+			int y = topPos + ROLE_TOP;
+			return new BoundingBox(x, y - CAP_LIFT, x + PLUS_WIDTH, y + CAP_HEIGHT);
+		}
+
+		@Override
+		public void render(GuiGraphics guiGraphics) {
+			int x = getX();
+			int y = getY();
+			guiGraphics.fill(x, y, x + PLUS_WIDTH, y + CAP_HEIGHT, SEARCH_EDGE);
+			guiGraphics.fill(x + 1, y + 1, x + PLUS_WIDTH - 1, y + CAP_HEIGHT - 1, SEARCH_FILL);
+			int centreX = x + PLUS_WIDTH / 2;
+			int centreY = y + CAP_HEIGHT / 2;
+			guiGraphics.fill(centreX - 3, centreY, centreX + 4, centreY + 1, SEARCH_INK);
+			guiGraphics.fill(centreX, centreY - 3, centreX + 1, centreY + 4, SEARCH_INK);
+		}
+
+		@Override
+		public void hovered(int x, int y) {
+			hovered = true;
+		}
+
+		@Override
+		public void hoverLeave(int x, int y) {
+			hovered = false;
+		}
+
+		@Override
+		public Interactable clickStart(int x, int y) {
+			if (modalOpen()) return null;
+			openRoleDialog();
+			return this;
+		}
+
+		@Override
+		public @Nullable Component tooltip() {
+			return modalOpen() ? null : Component.translatable("screen.capitol.manager.roles.add");
+		}
+	}
+
+	// One chip of a role's five colours; the chosen one is ringed and lifted, like the sub-tab dialog
+	private final class RoleSwatch implements Interactable {
+
+		private final int index;
+		private final S2CTeamDirectory.RoleRow role;
+		private boolean hovered;
+
+		private RoleSwatch(int index, S2CTeamDirectory.RoleRow role) {
+			this.index = index;
+			this.role = role;
+		}
+
+		private boolean chosen() {
+			return ROLE_COLOURS[index] == role.color();
+		}
+
+		@Override
+		public int getX() {
+			return leftPos + PAGE_INSET + 1 + index * SWATCH_STEP;
+		}
+
+		@Override
+		public int getY() {
+			return topPos + ROLE_SWATCH_Y - (chosen() || hovered ? CAP_LIFT : 0);
+		}
+
+		@Override
+		public void setX(int x) {
+		}
+
+		@Override
+		public void setY(int y) {
+		}
+
+		@Override
+		public void hide() {
+		}
+
+		@Override
+		public void show() {
+		}
+
+		@Override
+		public boolean isHidden() {
+			return false;
+		}
+
+		@Override
+		public BoundingBox getBoundingBox() {
+			int x = getX();
+			int y = topPos + ROLE_SWATCH_Y;
+			return new BoundingBox(x, y - CAP_LIFT, x + CAP_ART_W, y + CAP_HEIGHT);
+		}
+
+		@Override
+		public void render(GuiGraphics guiGraphics) {
+			int x = getX();
+			int y = getY();
+			if (chosen()) {
+				guiGraphics.fill(x - 1, y - 1, x + CAP_ART_W + 1, y + CAP_HEIGHT + 1, SEARCH_INK);
+			}
+			cap(index, CAP_ART_W).renderBlit(guiGraphics, x, y);
+		}
+
+		@Override
+		public void hovered(int x, int y) {
+			hovered = true;
+		}
+
+		@Override
+		public void hoverLeave(int x, int y) {
+			hovered = false;
+		}
+
+		@Override
+		public Interactable clickStart(int x, int y) {
+			if (modalOpen()) return null;
+			setRoleColour(role, index);
+			return this;
+		}
+
+		@Override
+		public @Nullable Component tooltip() {
+			return Component.translatable("screen.capitol.manager.roles.colour." + index);
+		}
+	}
+
+	// The dialog that makes a role: a name, one of five colours, and Add/Cancel over a dimmed page
+	private final class RoleDialog implements Interactable {
+
+		private int panelX() {
+			return leftPos + (PAGE_WIDTH - DIALOG_WIDTH) / 2;
+		}
+
+		private int panelY() {
+			return topPos + DIALOG_TOP;
+		}
+
+		private int swatchX(int colour) {
+			return panelX() + 4 + colour * SWATCH_STEP;
+		}
+
+		private int swatchY() {
+			return panelY() + 52;
+		}
+
+		private int buttonWidth() {
+			return (DIALOG_WIDTH - 12) / 2;
+		}
+
+		private int buttonY() {
+			return panelY() + 80;
+		}
+
+		private boolean ready() {
+			return roleDialogName != null && !roleDialogName.getValue().trim().isEmpty();
+		}
+
+		@Override
+		public int getX() {
+			return leftPos;
+		}
+
+		@Override
+		public int getY() {
+			return topPos;
+		}
+
+		@Override
+		public void setX(int x) {
+		}
+
+		@Override
+		public void setY(int y) {
+		}
+
+		@Override
+		public void hide() {
+		}
+
+		@Override
+		public void show() {
+		}
+
+		@Override
+		public boolean isHidden() {
+			return false;
+		}
+
+		@Override
+		public BoundingBox getBoundingBox() {
+			return new BoundingBox(leftPos, topPos, leftPos + PAGE_WIDTH, topPos + PAGE_HEIGHT);
+		}
+
+		@Override
+		public void render(GuiGraphics guiGraphics) {
+			guiGraphics.fill(leftPos, topPos, leftPos + PAGE_WIDTH, topPos + PAGE_HEIGHT, DIALOG_DIM);
+			int x = panelX();
+			int y = panelY();
+			guiGraphics.fill(x, y, x + DIALOG_WIDTH, y + DIALOG_HEIGHT, SEARCH_EDGE);
+			guiGraphics.fill(x + 1, y + 1, x + DIALOG_WIDTH - 1, y + DIALOG_HEIGHT - 1, SEARCH_FILL);
+
+			Component title = Component.translatable("screen.capitol.manager.roles.dialog.title");
+			guiGraphics.drawString(font, title, x + (DIALOG_WIDTH - font.width(title)) / 2, y + 6, SEARCH_INK, false);
+
+			if (roleDialogName != null) {
+				guiGraphics.fill(roleDialogName.getX() - 1, roleDialogName.getY() - 1,
+					roleDialogName.getX() + DIALOG_WIDTH - 8 + 1, roleDialogName.getY() + BAR_HEIGHT + 1, SEARCH_EDGE);
+			}
+
+			Component colourLabel = Component.translatable("screen.capitol.manager.roles.dialog.colour");
+			guiGraphics.drawString(font, colourLabel, x + 4, y + 40, SEARCH_INK, false);
+
+			for (int colour = 0; colour < ROLE_COLOURS.length; colour++) {
+				int chipX = swatchX(colour);
+				int chipY = swatchY();
+				boolean chosen = colour == roleDialogColour;
+				int top = chosen ? chipY - CAP_LIFT : chipY;
+				if (chosen) guiGraphics.fill(chipX - 1, top - 1, chipX + CAP_ART_W + 1, chipY + CAP_HEIGHT + 1, SEARCH_INK);
+				cap(colour, CAP_ART_W).renderBlit(guiGraphics, chipX, top);
+			}
+
+			drawDialogButton(guiGraphics, x + 4, buttonY(), buttonWidth(),
+				Component.translatable("screen.capitol.manager.dialog.add"), ready());
+			drawDialogButton(guiGraphics, x + 8 + buttonWidth(), buttonY(), buttonWidth(),
+				Component.translatable("screen.capitol.manager.dialog.cancel"), true);
+		}
+
+		@Override
+		public Interactable clickStart(int x, int y) {
+			int px = panelX();
+			int py = panelY();
+			if (x < px || x >= px + DIALOG_WIDTH || y < py || y >= py + DIALOG_HEIGHT) {
+				closeRoleDialog();
+				return this;
+			}
+			for (int colour = 0; colour < ROLE_COLOURS.length; colour++) {
+				if (x >= swatchX(colour) && x < swatchX(colour) + CAP_ART_W
+					&& y >= swatchY() - CAP_LIFT && y < swatchY() + CAP_HEIGHT) {
+					roleDialogColour = colour;
+					return this;
+				}
+			}
+			if (inside(x, y, px + 4, buttonY(), buttonWidth(), BUTTON_HEIGHT)) {
+				submitRoleDialog();
+				return this;
+			}
+			if (inside(x, y, px + 8 + buttonWidth(), buttonY(), buttonWidth(), BUTTON_HEIGHT)) {
+				closeRoleDialog();
+			}
+			return this;
+		}
+	}
+
+	// the corner sub-tabs
 
 	// one sub tab, lifted while it is open or hovered
 	private final class CornerTab implements Interactable {
@@ -1699,6 +3254,8 @@ public class CapitolManagerMenu extends BookScreen {
 		private final int index;
 		// Where the row this tab belongs to starts; the Sub-Claims row and the panel's own row differ
 		private final int originX;
+		// The screen row the tab sits on, handed in so one class can serve every tab row
+		private final int y;
 		private final int colour;
 		private final Component label;
 		private final boolean open;
@@ -1707,10 +3264,11 @@ public class CapitolManagerMenu extends BookScreen {
 		private final Runnable onRightClick;
 		private boolean hovered;
 
-		private CornerTab(int index, int originX, int colour, Component label, boolean open, Runnable onClick,
+		private CornerTab(int index, int originX, int y, int colour, Component label, boolean open, Runnable onClick,
 						  @Nullable Runnable onRightClick) {
 			this.index = index;
 			this.originX = originX;
+			this.y = y;
 			this.colour = colour;
 			this.label = label;
 			this.open = open;
@@ -1730,12 +3288,7 @@ public class CapitolManagerMenu extends BookScreen {
 
 		@Override
 		public int getY() {
-			return topPos + (detailRow() ? DETAIL_TABS_Y : subTabY());
-		}
-
-		// Whether this tab belongs to the panel's own row
-		private boolean detailRow() {
-			return originX > rowLeft();
+			return y;
 		}
 
 		@Override
@@ -1889,7 +3442,7 @@ public class CapitolManagerMenu extends BookScreen {
 
 		@Override
 		public @Nullable Component tooltip() {
-			return modalOpen() ? null : Component.translatable("screen.capitol.book.subtab.add");
+			return modalOpen() ? null : Component.translatable("screen.capitol.manager.subtab.add");
 		}
 	}
 
@@ -2006,14 +3559,14 @@ public class CapitolManagerMenu extends BookScreen {
 			}
 
 			Component title = Component.translatable(editing()
-				? "screen.capitol.book.subtab.dialog.edit_title"
-				: "screen.capitol.book.subtab.dialog.title");
+				? "screen.capitol.manager.subtab.dialog.edit_title"
+				: "screen.capitol.manager.subtab.dialog.title");
 			guiGraphics.drawString(font, title, x + (DIALOG_WIDTH - font.width(title)) / 2, y + 6, SEARCH_INK, false);
 
 			// the 1px ring framing the name field
 			guiGraphics.fill(fieldX() - 1, fieldY() - 1, fieldX() + fieldWidth() + 1, fieldY() + BAR_HEIGHT + 1, SEARCH_EDGE);
 
-			Component colourLabel = Component.translatable("screen.capitol.book.subtab.dialog.colour");
+			Component colourLabel = Component.translatable("screen.capitol.manager.subtab.dialog.colour");
 			guiGraphics.drawString(font, colourLabel, x + 4, y + 40, SEARCH_INK, false);
 
 			for (int colour = 0; colour < TeamSubTab.COLOURS; colour++) {
@@ -2028,30 +3581,30 @@ public class CapitolManagerMenu extends BookScreen {
 
 			drawDialogButton(guiGraphics, x + 4, buttonY(), buttonWidth(),
 				Component.translatable(editing()
-					? "screen.capitol.book.dialog.save"
-					: "screen.capitol.book.dialog.add"), ready());
+					? "screen.capitol.manager.dialog.save"
+					: "screen.capitol.manager.dialog.add"), ready());
 			drawDialogButton(guiGraphics, x + 8 + buttonWidth(), buttonY(), buttonWidth(),
-				Component.translatable("screen.capitol.book.dialog.cancel"), true);
+				Component.translatable("screen.capitol.manager.dialog.cancel"), true);
 
 			if (editing()) {
 				drawDialogButton(guiGraphics, x + 4, dangerY(), DIALOG_WIDTH - 8,
-					Component.translatable("screen.capitol.book.dialog.delete"), true);
+					Component.translatable("screen.capitol.manager.dialog.delete"), true);
 			}
 		}
 
 		/** The Delete step: the panel keeps its size but asks once more before the tab is removed. */
 		private void renderDeleteConfirm(GuiGraphics guiGraphics, int x, int y) {
-			Component title = Component.translatable("screen.capitol.book.subtab.dialog.delete_title");
+			Component title = Component.translatable("screen.capitol.manager.subtab.dialog.delete_title");
 			guiGraphics.drawString(font, title, x + (DIALOG_WIDTH - font.width(title)) / 2, y + 6, SEARCH_INK, false);
 
-			Component ask = Component.translatable("screen.capitol.book.subtab.dialog.delete_confirm",
+			Component ask = Component.translatable("screen.capitol.manager.subtab.dialog.delete_confirm",
 				dialogTab == null ? "" : dialogTab.name());
 			guiGraphics.drawString(font, ask, x + (DIALOG_WIDTH - font.width(ask)) / 2, y + 30, SEARCH_INK, false);
 
 			drawDialogButton(guiGraphics, x + 4, buttonY(), buttonWidth(),
-				Component.translatable("screen.capitol.book.dialog.delete"), true);
+				Component.translatable("screen.capitol.manager.dialog.delete"), true);
 			drawDialogButton(guiGraphics, x + 8 + buttonWidth(), buttonY(), buttonWidth(),
-				Component.translatable("screen.capitol.book.dialog.cancel"), true);
+				Component.translatable("screen.capitol.manager.dialog.cancel"), true);
 		}
 
 		private boolean inside(int x, int y, int boxX, int boxY, int width, int height) {
@@ -2110,48 +3663,27 @@ public class CapitolManagerMenu extends BookScreen {
 		}
 	}
 
-	// A dialog's one field: the search field's paper recess, sized to the panel it sits in
-	private final class DialogNameField extends TextInputInteractable {
-
-		private DialogNameField(String placeholderKey, int maxLength) {
-			super(SHEET.blit(BLANK_U, BLANK_V, ROW_WIDTH, BAR_HEIGHT).stretchedTo(DIALOG_WIDTH - 8, BAR_HEIGHT),
-				Component.translatable(placeholderKey), 0, 0, null, SEARCH_INK, true);
-			maxLength(maxLength);
-		}
-
-		@Override
-		public int getX() {
-			return leftPos + (PAGE_WIDTH - DIALOG_WIDTH) / 2 + 4;
-		}
-
-		@Override
-		public int getY() {
-			return topPos + DIALOG_TOP + PROMPT_ROW_Y;
-		}
-
-		@Override
-		public void setX(int x) {
-		}
-
-		@Override
-		public void setY(int y) {
-		}
-	}
-
 	// A paper chip anywhere in the panel: hover warms its fill and a click runs its action
 	private final class PanelChip implements Interactable {
 
 		private final int x, y, width;
 		private final Component label;
 		private final Runnable action;
+		// A chip that is not ready draws pale and ignores a click, so it cannot ask for the impossible
+		private final BooleanSupplier ready;
 		private boolean hovered;
 
 		private PanelChip(int x, int y, int width, String labelKey, Runnable action) {
+			this(x, y, width, labelKey, action, () -> true);
+		}
+
+		private PanelChip(int x, int y, int width, String labelKey, Runnable action, BooleanSupplier ready) {
 			this.x = x;
 			this.y = y;
 			this.width = width;
 			this.label = Component.translatable(labelKey);
 			this.action = action;
+			this.ready = ready;
 		}
 
 		@Override
@@ -2192,11 +3724,13 @@ public class CapitolManagerMenu extends BookScreen {
 
 		@Override
 		public void render(GuiGraphics guiGraphics) {
+			boolean live = ready.getAsBoolean();
 			guiGraphics.fill(x, y, x + width, y + CONTROL_HEIGHT, SEARCH_EDGE);
-			guiGraphics.fill(x + 1, y + 1, x + width - 1, y + CONTROL_HEIGHT - 1, hovered ? 0xFFFFF6DD : SEARCH_FILL);
+			guiGraphics.fill(x + 1, y + 1, x + width - 1, y + CONTROL_HEIGHT - 1,
+				!live ? 0xFFE4D9BE : hovered ? 0xFFFFF6DD : SEARCH_FILL);
 			String text = font.plainSubstrByWidth(label.getString(), width - 6);
 			guiGraphics.drawString(font, text, x + (width - font.width(text)) / 2,
-				y + (CONTROL_HEIGHT - font.lineHeight) / 2 + 1, SEARCH_INK, false);
+				y + (CONTROL_HEIGHT - font.lineHeight) / 2 + 1, live ? SEARCH_INK : MUTED_INK, false);
 		}
 
 		@Override
@@ -2211,7 +3745,7 @@ public class CapitolManagerMenu extends BookScreen {
 
 		@Override
 		public Interactable clickStart(int x, int y) {
-			action.run();
+			if (ready.getAsBoolean()) action.run();
 			return this;
 		}
 	}
@@ -2247,7 +3781,7 @@ public class CapitolManagerMenu extends BookScreen {
 		private List<String> confirmLines() {
 			boolean deleting = asking == Prompt.DELETE_CLAIM;
 			Component ask = Component.translatable(
-				"screen.capitol.book.panel." + (deleting ? "delete_ask" : "remove_ask"),
+				"screen.capitol.manager.panel." + (deleting ? "delete_ask" : "remove_ask"),
 				deleting ? (openSubClaim == null ? "" : openSubClaim.name()) : detailPlayerName());
 			return wrap(ask.getString(), DIALOG_WIDTH - 8);
 		}
@@ -2258,10 +3792,10 @@ public class CapitolManagerMenu extends BookScreen {
 
 		private String primaryKey() {
 			return switch (asking) {
-				case ADD_PLAYER -> "screen.capitol.book.dialog.add";
-				case RENAME_CLAIM -> "screen.capitol.book.dialog.save";
-				case DELETE_CLAIM -> "screen.capitol.book.dialog.delete";
-				case REMOVE_PLAYER -> "screen.capitol.book.dialog.remove";
+				case ADD_PLAYER -> "screen.capitol.manager.dialog.add";
+				case RENAME_CLAIM -> "screen.capitol.manager.dialog.save";
+				case DELETE_CLAIM -> "screen.capitol.manager.dialog.delete";
+				case REMOVE_PLAYER -> "screen.capitol.manager.dialog.remove";
 			};
 		}
 
@@ -2335,7 +3869,7 @@ public class CapitolManagerMenu extends BookScreen {
 			drawDialogButton(guiGraphics, x + 4, buttonY(), buttonWidth(),
 				Component.translatable(primaryKey()), ready());
 			drawDialogButton(guiGraphics, x + 8 + buttonWidth(), buttonY(), buttonWidth(),
-				Component.translatable("screen.capitol.book.dialog.cancel"), true);
+				Component.translatable("screen.capitol.manager.dialog.cancel"), true);
 		}
 
 		@Override

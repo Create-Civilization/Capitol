@@ -938,8 +938,8 @@ public class CapitolDatabase extends Database {
 	}
 
 	/**
-	 * Member counts per role id in one grouped query, so the book snapshot doesn't
-	 * run a count per role (N+1). Incase a member holding the same role twice counts once.
+	 * Member counts per role id in one grouped query, so the Manager GUI snapshot doesn't
+	 * run a count per role (N+1). A member holding the same role twice counts once.
 	 */
 	public Map<Integer, Integer> countRoleMembers(Team team) {
 		Map<Integer, Integer> counts = new HashMap<>();
@@ -1520,10 +1520,45 @@ public class CapitolDatabase extends Database {
 				}
 				ps.executeBatch();
 			}
+			// keep each inbox inside the number of boxes the Manager GUI can show
+			for (UUID recipient : recipients) trimInbox(recipient, MailLimits.INBOX_CAPACITY);
 			mailId[0] = id;
 		});
-		for (UUID recipient : recipients) unreadMailCache.merge(recipient, 1, Integer::sum);
+		// trimming can drop an unread mail, so let the next read recount instead of guessing
+		for (UUID recipient : recipients) unreadMailCache.remove(recipient);
 		return mailId[0];
+	}
+
+	// Drops a recipient's oldest inbox mails until at most capacity remain
+	private void trimInbox(UUID playerUuid, int capacity) {
+		try {
+			try (PreparedStatement ps = getConnection().prepareStatement(
+					"DELETE FROM mail_recipients WHERE recipient_uuid = ? AND deleted = 1")) {
+				ps.setString(1, playerUuid.toString());
+				ps.executeUpdate();
+			}
+			int excess = countInboxMail(playerUuid) - Math.max(0, capacity);
+			if (excess > 0) {
+				try (PreparedStatement ps = getConnection().prepareStatement(
+						"DELETE FROM mail_recipients WHERE recipient_uuid = ? AND mail_id IN (" +
+							"SELECT mail.id FROM mail JOIN mail_recipients ON mail_recipients.mail_id = mail.id " +
+								"WHERE mail_recipients.recipient_uuid = ? AND mail_recipients.deleted = 0 " +
+								"ORDER BY mail.sent_at ASC, mail.id ASC LIMIT ?)")) {
+					ps.setString(1, playerUuid.toString());
+					ps.setString(2, playerUuid.toString());
+					ps.setInt(3, excess);
+					ps.executeUpdate();
+				}
+			}
+			// only bodies no recipient still holds are removed, so mail to two people survives one eviction
+			try (PreparedStatement ps = getConnection().prepareStatement(
+					"DELETE FROM mail WHERE id NOT IN (SELECT DISTINCT mail_id FROM mail_recipients)")) {
+				ps.execute();
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while trimming a mail inbox in database.", e);
+			throw new RuntimeException(e);
+		}
 	}
 
 	public List<MailHeader> getInboxPage(UUID playerUuid, int page, int size) {
@@ -1670,6 +1705,25 @@ public class CapitolDatabase extends Database {
 			Capitol.LOGGER.error("Error while counting inbox mail in database.", e);
 			throw new RuntimeException(e);
 		}
+	}
+
+	// Brings every existing inbox down to capacity
+	public void trimAllInboxes(int capacity) {
+		List<UUID> recipients = new ArrayList<>();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT DISTINCT recipient_uuid FROM mail_recipients")) {
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) recipients.add(UUID.fromString(rs.getString(1)));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while listing mail inboxes to trim.", e);
+			throw new RuntimeException(e);
+		}
+		if (recipients.isEmpty()) return;
+		inTransaction(() -> {
+			for (UUID recipient : recipients) trimInbox(recipient, capacity);
+		});
+		unreadMailCache.clear();
 	}
 
 	public void purgeMailOlderThan(long cutoffMillis) {
@@ -2639,7 +2693,8 @@ public class CapitolDatabase extends Database {
 	}
 
 	/**
-	 * Returns one player's own custom sub-tabs in a team, oldest first, so the book's tab row keeps its order.
+	 * Returns one player's own custom sub-tabs in a team, oldest first, so the Manager GUI's tab row keeps
+	 * its order. The tabs are personal: a team's members never see each other's.
 	 *
 	 * @param team      the team to query
 	 * @param ownerUuid the player whose tabs are wanted
@@ -2696,7 +2751,7 @@ public class CapitolDatabase extends Database {
 	 * @param ownerUuid the player the tab must belong to
 	 * @param id        the tab's database id
 	 * @param name      the new name filter
-	 * @param colour    index into the book sheet's five colours
+	 * @param colour    index into the GUI sheet's five colours
 	 * @return the updated tab, or {@code null} when it is gone or the name is taken
 	 */
 	@Nullable

@@ -423,7 +423,7 @@ public class DatabaseManager {
 			inTransaction(DatabaseManager::migrateToV9);
 		}
 		if (current < 10) {
-			// the manager book's custom sub-tabs
+			// the Manager GUI's custom sub-tabs
 			inTransaction(DatabaseManager::migrateToV10);
 		}
 		if (current < 11) {
@@ -446,7 +446,7 @@ public class DatabaseManager {
 		setSchemaVersion(11);
 	}
 
-	// v10: custom sub-tabs of the manager book's Team section, a name filter plus a colour per tab.
+	// v10: custom sub-tabs of the Manager GUI's Team section, a name filter plus a colour per tab
 	private static void migrateToV10() throws SQLException {
 		execute("CREATE TABLE IF NOT EXISTS team_sub_tabs (" +
 			"id INTEGER PRIMARY KEY AUTOINCREMENT," +

@@ -4,8 +4,9 @@ import com.createcivilization.capitol.common.networking.packets.S2CTeamDirectory
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Client-side mirror of the last team directory snapshot the server pushed, so the manager guis being rebuilt 
- * can read members/roles/invites without re-asking. Its here rather than in the GUI so the payload always has somewhere to be recieved.
+ * Client-side mirror of the last team directory snapshot the server pushed, so the
+ * Manager GUI screens being rebuilt can read members/roles/invites without re-asking. It
+ * lives here rather than in the GUI so the payload always has somewhere to land.
  */
 public final class ClientTeamDirectoryCache {
 

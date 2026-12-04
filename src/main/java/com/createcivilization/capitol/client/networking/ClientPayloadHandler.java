@@ -18,7 +18,7 @@ import com.createcivilization.capitol.common.networking.packets.S2CMailUnread;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimDetail;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimsPage;
 import com.createcivilization.capitol.common.networking.packets.S2CTeamDirectory;
-import com.createcivilization.capitol.common.networking.packets.S2COpenManagerBook;
+import com.createcivilization.capitol.common.networking.packets.S2COpenManagerGui;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.ChunkPos;
@@ -64,9 +64,9 @@ public class ClientPayloadHandler {
 		CapitolClientHooks.openCapitolNaming.open(payload);
 	}
 
-	public static void openManagerBookHandler(final S2COpenManagerBook payload, final IPayloadContext context) {
-		ClientBookState.apply(payload);
-		CapitolClientHooks.openManagerBook.open(payload);
+	public static void openManagerGuiHandler(final S2COpenManagerGui payload, final IPayloadContext context) {
+		ClientManagerState.apply(payload);
+		CapitolClientHooks.openManagerGui.open(payload);
 	}
 
 	public static void syncWarsHandler(final S2CSyncWars payload, final IPayloadContext context) {
@@ -74,8 +74,14 @@ public class ClientPayloadHandler {
 	}
 
 	public static void actionResultHandler(final S2CActionResult payload, final IPayloadContext context) {
-		// successes are silent; failures are shown to the player
-		if (payload.success()) return;
+		// most successes are silent; one that names a key has a receipt to show (sending mail does)
+		if (payload.success()) {
+			if (payload.langKey() != null) {
+				context.player().displayClientMessage(Component.translatable(payload.langKey(),
+					payload.args().toArray()).withStyle(ChatFormatting.GRAY), false);
+			}
+			return;
+		}
 		context.player().displayClientMessage(
 			Component.translatable(payload.langKey(), payload.args().toArray()).withStyle(ChatFormatting.RED), false);
 	}

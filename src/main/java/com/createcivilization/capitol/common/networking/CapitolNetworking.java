@@ -60,8 +60,8 @@ import com.createcivilization.capitol.common.networking.packets.S2CTeamDirectory
 import com.createcivilization.capitol.common.networking.packets.C2SCreateSubTab;
 import com.createcivilization.capitol.common.networking.packets.C2SRenameSubTab;
 import com.createcivilization.capitol.common.networking.packets.C2SDeleteSubTab;
-import com.createcivilization.capitol.common.networking.packets.C2SOpenBook;
-import com.createcivilization.capitol.common.networking.packets.S2COpenManagerBook;
+import com.createcivilization.capitol.common.networking.packets.C2SOpenManagerGui;
+import com.createcivilization.capitol.common.networking.packets.S2COpenManagerGui;
 import com.createcivilization.capitol.server.networking.ServerPayloadHandler;
 
 import net.neoforged.bus.api.IEventBus;
@@ -78,7 +78,7 @@ public class CapitolNetworking {
 
 	@SubscribeEvent
 	public static void register(final RegisterPayloadHandlersEvent event) {
-		final PayloadRegistrar registrar = event.registrar("7");
+		final PayloadRegistrar registrar = event.registrar("8");
 
 		registrar.playToClient(
 			S2CChunkData.TYPE,
@@ -427,15 +427,15 @@ public class CapitolNetworking {
 		);
 
 		registrar.playToServer(
-			C2SOpenBook.TYPE,
-			C2SOpenBook.STREAM_CODEC,
-			new MainThreadPayloadHandler<>(ServerPayloadHandler::handleOpenBook)
+			C2SOpenManagerGui.TYPE,
+			C2SOpenManagerGui.STREAM_CODEC,
+			new MainThreadPayloadHandler<>(ServerPayloadHandler::handleOpenManagerGui)
 		);
 
 		registrar.playToClient(
-			S2COpenManagerBook.TYPE,
-			S2COpenManagerBook.STREAM_CODEC,
-			new MainThreadPayloadHandler<>(ClientPayloadHandler::openManagerBookHandler)
+			S2COpenManagerGui.TYPE,
+			S2COpenManagerGui.STREAM_CODEC,
+			new MainThreadPayloadHandler<>(ClientPayloadHandler::openManagerGuiHandler)
 		);
 
 		registrar.playToServer(

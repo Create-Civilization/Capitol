@@ -3,12 +3,14 @@ package com.createcivilization.capitol.common.managers;
 import com.createcivilization.capitol.common.config.CapitolConfig;
 import com.createcivilization.capitol.common.data.MailBody;
 import com.createcivilization.capitol.common.data.MailHeader;
+import com.createcivilization.capitol.common.data.MailLimits;
 import com.createcivilization.capitol.common.data.MailSummary;
 import com.createcivilization.capitol.common.data.Permission;
 import com.createcivilization.capitol.common.data.Team;
 import com.createcivilization.capitol.common.data.TeamMember;
 import com.createcivilization.capitol.common.data.TeamRole;
 import com.createcivilization.capitol.common.modules.database.CapitolDatabase;
+import com.createcivilization.capitol.common.networking.packets.C2SMailAction;
 import com.createcivilization.capitol.common.networking.packets.S2CInboxPage;
 import com.createcivilization.capitol.common.networking.packets.S2CMailBody;
 import com.createcivilization.capitol.common.networking.packets.S2CMailUnread;
@@ -75,24 +77,29 @@ public final class MailManager {
 		RoleManager.Check cooldown = checkCooldown(sender, external);
 		if (!cooldown.ok()) return cooldown;
 
-		int inboxLimit = CapitolConfig.MAIL_INBOX_LIMIT.get();
-		if (inboxLimit > 0) {
-			for (UUID recipient : recipients) {
-				if (db().countInboxMail(recipient) >= inboxLimit)
-					return RoleManager.Check.deny("commands.capitol.mail.inbox_full");
-			}
-		}
-
 		db().insertMail(sender.getUUID(), team.getId(),
 			external ? target.externalTeamId() : null, cleanSubject, cleanBody, external, recipients);
-		pushUnread(recipients);
-		return RoleManager.Check.allow();
+		pushInbox(recipients);
+		// a success carries the receipt: the Manager GUI has no other way to tell the sender it went out
+		return new RoleManager.Check(true, "commands.capitol.mail.sent", new Object[0]);
 	}
 
 	public static void sendSystemMail(UUID recipient, String subject, String body) {
 		db().insertMail(null, null, null, sanitize(subject, CapitolConfig.MAIL_SUBJECT_MAX.get()),
 			sanitize(body, CapitolConfig.MAIL_BODY_MAX.get()), false, List.of(recipient));
-		pushUnread(Set.of(recipient));
+		pushInbox(Set.of(recipient));
+	}
+
+	// Pushes the refreshed first inbox page to any online recipients, which also carries the unread count
+	public static void pushInbox(Collection<UUID> recipients) {
+		MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+		if (server == null) return;
+		for (UUID recipient : recipients) {
+			ServerPlayer online = server.getPlayerList().getPlayer(recipient);
+			if (online != null) {
+				PacketDistributor.sendToPlayer(online, buildPage(online, S2CInboxPage.BOX_INBOX, 0));
+			}
+		}
 	}
 
 	/** Pushes the fresh unread count to any of these players who are online. */
@@ -109,15 +116,13 @@ public final class MailManager {
 
 	//inbox / sent views
 
-	// Rows per book page; the GUI lays out roughly this many at row height 14.
-	public static final int PAGE_SIZE = 9;
-	public static final String BOX_INBOX = "inbox";
-	public static final String BOX_SENT = "sent";
+	// Rows per page for both boxes; an inbox holds exactly this many, one per Manager GUI box
+	public static final int PAGE_SIZE = MailLimits.INBOX_CAPACITY;
 
 	//Builds one page of a box with names already resolved, ready to send.
 	public static S2CInboxPage buildPage(Player viewer, String box, int page) {
 		UUID uuid = viewer.getUUID();
-		boolean sent = BOX_SENT.equalsIgnoreCase(box);
+		boolean sent = S2CInboxPage.BOX_SENT.equalsIgnoreCase(box);
 		int cleanPage = Math.max(0, page);
 		List<MailHeader> headers = sent
 			? db().getSentPage(uuid, cleanPage, PAGE_SIZE)
@@ -131,7 +136,8 @@ public final class MailManager {
 				sent ? teamName(header.targetTeamId()) : teamName(header.senderTeamId()),
 				header.subject(), header.sentAt(), header.read(), header.external(), header.recipients()));
 		}
-		return new S2CInboxPage(sent ? BOX_SENT : BOX_INBOX, cleanPage, db().countUnreadMail(uuid), rows);
+		return new S2CInboxPage(sent ? S2CInboxPage.BOX_SENT : S2CInboxPage.BOX_INBOX,
+			cleanPage, db().countUnreadMail(uuid), rows);
 	}
 
 	// Full body of one mail; reading it clears the unread flag.
@@ -144,9 +150,9 @@ public final class MailManager {
 			body.subject(), body.body(), body.sentAt(), body.external());
 	}
 
-	// Applies "READ" or "DELETE" to one mail.
+	// Applies a read or a delete to one mail; anything else is treated as a read
 	public static void applyAction(Player viewer, long mailId, String action) {
-		if ("DELETE".equalsIgnoreCase(action)) db().deleteMailFor(mailId, viewer.getUUID());
+		if (C2SMailAction.ACTION_DELETE.equalsIgnoreCase(action)) db().deleteMailFor(mailId, viewer.getUUID());
 		else db().markMailRead(mailId, viewer.getUUID());
 	}
 

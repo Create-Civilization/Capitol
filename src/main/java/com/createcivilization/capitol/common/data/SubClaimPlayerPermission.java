@@ -6,9 +6,11 @@ import net.minecraft.network.codec.StreamCodec;
 
 import java.util.UUID;
 
-/*
- * player's custom permission set on a sub-claim. These bits are exact: while a player has an entry 
- * they are granted precisely what it holds,
+/**
+ * One player's custom permission set on a sub-claim, with the name already resolved for the
+ * Manager GUI's Players list. These bits are exact: while a player has an entry they are granted
+ * precisely what it holds, whatever the sub-claim grants its members and whatever the team
+ * grants its roles.
  */
 public record SubClaimPlayerPermission(UUID uuid, String name, long permissions) {
 

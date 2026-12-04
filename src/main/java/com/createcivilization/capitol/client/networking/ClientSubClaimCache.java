@@ -13,11 +13,11 @@ public class ClientSubClaimCache {
 	// keyed by subclaim UUID
 	public static final Map<UUID, SubClaimRenderData> subclaims = new ConcurrentHashMap<>();
 
-	// the last directory page the server sent, for the book's Claims tab
+	// the last directory page the server sent, for the Manager GUI's Claims tab
 	@Nullable
 	private static S2CSubClaimsPage lastPage;
 
-	// the last sub-claim detail the server sent, for the open sub-claim panel
+	// the last sub-claim detail the server sent, for the Manager GUI's open sub-claim panel
 	@Nullable
 	private static S2CSubClaimDetail lastDetail;
 

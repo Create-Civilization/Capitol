@@ -1,6 +1,8 @@
 package com.createcivilization.capitol.common.data;
 
-// What a mail is addressed to; the sender needs a different permission for each kind.
+import java.util.Locale;
+
+// What a mail is addressed to; the sender needs a different permission for each kind
 public enum MailTargetKind {
 
 	MEMBERS,
@@ -13,5 +15,10 @@ public enum MailTargetKind {
 			if (kind.name().equalsIgnoreCase(name)) return kind;
 		}
 		return MEMBERS;
+	}
+
+	// The lang key the Manager GUI's kind tabs and their labels use, so both sides say it the same way
+	public String labelKey() {
+		return "screen.capitol.manager.mail.kind." + name().toLowerCase(Locale.ROOT);
 	}
 }

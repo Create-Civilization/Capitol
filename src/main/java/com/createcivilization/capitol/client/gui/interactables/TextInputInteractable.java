@@ -173,11 +173,9 @@ public abstract class TextInputInteractable implements Interactable.BlitInteract
 
 	@Override
 	public void charTyped(char character, int modifiers) {
-		// the character itself comes from vanilla's charTyped path; glfwGetKeyName wouldn't give
-		// us spaces or symbols, so nothing here is appended from a key press
+		// typed characters come from here so spaces and symbols work on any keyboard layout
 		if (isHidden() || !isActive()) return;
 		if (value.length() >= maxLength) return;
-		if (!isActive()) return;
 		if (character == '\n' || character == '\r' || character == '\t') return;
 		if (Character.isISOControl(character)) return;
 		insert(String.valueOf(character));
@@ -204,7 +202,8 @@ public abstract class TextInputInteractable implements Interactable.BlitInteract
 		return validator == null || validator.test(candidate);
 	}
 
-	private boolean isActive() {
+	// Whether this field is the one the screen last clicked, which is what draws the caret
+	protected boolean isActive() {
 		if (this.smartScreen == null) return false;
 		return this.smartScreen.lastClick == this;
 	}
