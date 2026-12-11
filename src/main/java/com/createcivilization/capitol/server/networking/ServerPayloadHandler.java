@@ -790,8 +790,6 @@ public class ServerPayloadHandler {
 	}
 	
 
-	// builds the book-open packet with everything the book page needs role/member actions from the Manager GUI
-
 	public static void handleCreateRole(final C2SCreateRole request, final IPayloadContext context) {
 		Player player = context.player();
 		Team team = DatabaseManager.database.getPlayerTeam(player);

@@ -56,6 +56,25 @@ public interface Interactable {
 		return null;
 	}
 
+	// Whether Tab can land on this, for screens that turn keyboard navigation on
+	default boolean focusable() {
+		return false;
+	}
+
+	// What a screen reader is told while this has focus
+	default @Nullable Component narration() {
+		return tooltip();
+	}
+
+	// Presses this from the keyboard: the same press and release a click at its middle would make
+	default void activate() {
+		BoundingBox box = getBoundingBox();
+		int x = (box.startX + box.endX) / 2;
+		int y = (box.startY + box.endY) / 2;
+		clickStart(x, y);
+		clickRelease(x, y);
+	}
+
 	void hide();
 	void show();
 

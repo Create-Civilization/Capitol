@@ -1,5 +1,6 @@
 package com.createcivilization.capitol.client.gui.screen;
 
+import com.createcivilization.capitol.client.gui.manager.CapitolManagerMenu;
 import com.createcivilization.capitol.common.CapitolClientHooks;
 import net.minecraft.client.Minecraft;
 
