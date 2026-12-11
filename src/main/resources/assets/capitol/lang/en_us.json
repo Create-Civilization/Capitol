@@ -70,6 +70,20 @@
 	"commands.capitol.team.disband.confirm_hover": "Click to confirm deletion",
 	"commands.capitol.team.disband.success": "Team disbanded.",
 
+	"commands.capitol.team.transfer.not_owner": "Only the team owner can transfer ownership",
+	"commands.capitol.team.transfer.self": "You already own this team",
+	"commands.capitol.team.transfer.confirm": "Transfer ownership of your team to %s?",
+	"commands.capitol.team.transfer.confirm_yes": "[YES]",
+	"commands.capitol.team.transfer.confirm_no": "[NO]",
+	"commands.capitol.team.transfer.confirm_hover": "Click to confirm transfer",
+	"commands.capitol.team.transfer.success": "Ownership transferred to %s.",
+
+	"commands.capitol.team.edit.no_permission": "You do not have permission to edit this team",
+	"commands.capitol.team.edit.name": "Team renamed to %s.",
+	"commands.capitol.team.edit.tag": "Team tag set to %s.",
+	"commands.capitol.team.edit.color": "Team color updated.",
+	"commands.capitol.team.edit.description": "Team description updated.",
+
 	"commands.capitol.team.role.no_manage_permission": "You do not have permission to edit this role",
 	"commands.capitol.team.role.not_found": "The role %s does not exist in %s",
 
@@ -128,6 +142,7 @@
 	"commands.capitol.subclaim.permission.toggled": "Permission %s for subclaim '%s': %s → %s",
 	"commands.capitol.subclaim.protection.toggled": "Protection %s for subclaim '%s' is now %s",
 	"commands.capitol.subclaim.deleted": "Subclaim '%s' deleted.",
+	"commands.capitol.subclaim.renamed": "Subclaim '%s' renamed to '%s'.",
 	"commands.capitol.claim.info.unclaimed": "This chunk is not claimed",
 	"commands.capitol.claim.info.owner": "Claimed by %s",
 	"commands.capitol.claim.sub_level.info.unclaimed": "This sub-level is not claimed",
@@ -181,6 +196,8 @@
 	"commands.capitol.help.team.invite": "Invite a player to your team",
 	"commands.capitol.help.team.kick": "Kick a player from your team",
 	"commands.capitol.help.team.disband": "Disband your team",
+	"commands.capitol.help.team.transfer": "Transfer team ownership to a member",
+	"commands.capitol.help.team.edit": "Edit your team's name, tag, color or description",
 	"commands.capitol.help.team.role.edit": "Manage team roles",
 	"commands.capitol.help.team.role.create": "Create team roles",
 	"commands.capitol.help.team.protection": "Toggle a claim protection setting",

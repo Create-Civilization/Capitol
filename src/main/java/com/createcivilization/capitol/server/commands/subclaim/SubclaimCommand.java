@@ -46,9 +46,40 @@ public class SubclaimCommand {
 							return builder.buildFuture();
 						})
 						.executes(SubclaimCommand::toggleProtection))))
+			.then(Commands.literal("rename")
+				.then(Commands.argument("id", StringArgumentType.word())
+					.then(Commands.argument("name", StringArgumentType.string())
+						.executes(SubclaimCommand::rename))))
 			.then(Commands.literal("delete")
 				.then(Commands.argument("id", StringArgumentType.word())
 					.executes(SubclaimCommand::delete)));
+	}
+
+	private static int rename(CommandContext<CommandSourceStack> context) {
+		CapitolDatabase database = DatabaseManager.database;
+		Player player = context.getSource().getPlayer();
+		if (player == null) return 0;
+
+		SubClaim subClaim = getSubClaim(context, database);
+		if (subClaim == null) return 0;
+
+		boolean isOwner = database.isSubClaimOwner(subClaim.id(), player.getUUID());
+		Team team = database.getPlayerTeam(player);
+		boolean canManageTeam = team != null && Permission.MANAGE_TEAM.hasPermission(database.getPlayerPermission(player, team));
+
+		if (!isOwner && !canManageTeam) {
+			context.getSource().sendFailure(Component.translatable("commands.capitol.subclaim.not_owner").withStyle(ChatFormatting.RED));
+			return 0;
+		}
+
+		String newName = StringArgumentType.getString(context, "name");
+		database.updateSubClaimName(subClaim.id(), newName);
+
+		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.subclaim.renamed",
+			Component.literal(subClaim.name()).withStyle(ChatFormatting.WHITE),
+			Component.literal(newName).withStyle(ChatFormatting.WHITE))
+			.withStyle(ChatFormatting.GREEN), true);
+		return 1;
 	}
 
 	private static int list(CommandContext<CommandSourceStack> context) {

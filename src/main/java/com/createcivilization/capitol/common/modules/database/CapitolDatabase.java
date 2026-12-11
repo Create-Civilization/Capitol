@@ -82,6 +82,54 @@ public class CapitolDatabase extends Database {
 		}
 	}
 
+	/** Renames a team and drops its stale cached snapshots. */
+	public void updateTeamName(Team team, String newName) {
+		updateTeamColumn(team, "name", newName);
+	}
+
+	/** Changes a team's tag and drops its stale cached snapshots. */
+	public void updateTeamTag(Team team, String newTag) {
+		updateTeamColumn(team, "tag", newTag);
+	}
+
+	/** Sets a team's description and drops its stale cached snapshots. */
+	public void updateTeamDescription(Team team, String newDescription) {
+		updateTeamColumn(team, "description", newDescription);
+	}
+
+	/** Sets a team's ARGB color and drops its stale cached snapshots. */
+	public void updateTeamColor(Team team, int argb) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"UPDATE teams SET color = ? WHERE id = ?")) {
+			ps.setInt(1, argb);
+			ps.setString(2, team.getId().toString());
+			ps.execute();
+			invalidateTeamSnapshots(team.getId());
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error updating team " + team.getId() + " color.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	private void updateTeamColumn(Team team, String column, String value) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"UPDATE teams SET " + column + " = ? WHERE id = ?")) {
+			ps.setString(1, value);
+			ps.setString(2, team.getId().toString());
+			ps.execute();
+			invalidateTeamSnapshots(team.getId());
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error updating team " + team.getId() + " " + column + ".", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	private void invalidateTeamSnapshots(UUID teamId) {
+		chunkOwnerCache.values().forEach(dimCache ->
+			dimCache.entrySet().removeIf(e -> e.getValue().isPresent() && e.getValue().get().getId().equals(teamId)));
+		subLevelOwnerCache.entrySet().removeIf(e -> e.getValue().isPresent() && e.getValue().get().getId().equals(teamId));
+	}
+
 	/**
 	 * Inserts a new role into the {@code team_roles} table.
 	 *
