@@ -53,7 +53,7 @@ public enum Permission {
 	CHORUS_FRUIT_TELEPORT(1L << 26),
 
 	// --- Sub-Claims ---
-	CLAIM_SUB_CLAIMS(1L << 27);
+	CLAIM_SUB_CLAIMS(1L << 29);
 
 	private final long flag;
 
