@@ -39,8 +39,17 @@ Land claiming commands. The player must be in a team to use these.
 |----------------|---------------------------------|----------------------------------------------------------------------------------------------------------|----------------|
 | chunk          | `/capitol claim chunk`          | Claims the chunk the player is standing in for their team.                                               | `CLAIM_CHUNKS` |
 | sub_level      | `/capitol claim sub_level`      | Claims the Create sub-level the player is currently inside. Only registered if Sable is loaded.          | `CLAIM_CHUNKS` |
-| info           | `/capitol claim info`           | Prints the team that owns the chunk the player is standing in, or "No Claim In This Chunk" if unclaimed. | None           |
-| info sub_level | `/capitol claim info sub_level` | Prints the team that owns the current sub-level.                                                         | None           |
+
+---
+
+## /capitol info
+
+Location-based info for where the player is standing.
+
+| Command        | Syntax                     | Description                                                                                                                             | Permission |
+|----------------|----------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|------------|
+| info           | `/capitol info`            | Prints the team that owns the current chunk (or unclaimed), plus the containing sub-claim's name, owner, bounds, permissions and protections if standing in one. | None       |
+| info sub_level | `/capitol info sub_level`  | Prints the team that owns the current sub-level. Only registered if Sable is loaded.                                                    | None       |
 
 ---
 
@@ -55,13 +64,15 @@ Land claiming commands. The player must be in a team to use these.
 
 ## /capitol subclaim
 
-Manages the player's own [sub-claims](subclaims.md). All subcommands except `list` require the target sub-claim's ID (shown by `list`).
+Manages the player's own [sub-claims](subclaims.md). Most subcommands require the target sub-claim's ID (shown by `list`). To view a sub-claim's full details, stand in it and run `/capitol info`.
 
 | Command    | Syntax                                        | Description                                                              | Permission      |
 |------------|-----------------------------------------------|--------------------------------------------------------------------------|-----------------|
 | list       | `/capitol subclaim list`                      | Lists the sub-claims you own, with their names and IDs.                  | None (owner)    |
 | permission | `/capitol subclaim permission <id> <perm>`    | Toggles one `Permission` bit on your sub-claim (suggestions provided).   | None (owner)    |
 | protection | `/capitol subclaim protection <id> <prot>`    | Toggles one `SubClaimProtection` on your sub-claim (suggestions provided). | None (owner)  |
+| rename     | `/capitol subclaim rename <id> <name>`        | Renames your sub-claim.                                                  | None (owner) or `MANAGE_TEAM` |
+| transfer   | `/capitol subclaim transfer <id> <player>`    | Transfers sub-claim ownership to another member of its team.            | None (owner) or `MANAGE_TEAM` |
 | delete     | `/capitol subclaim delete <id>`               | Deletes your sub-claim and broadcasts its removal to clients.            | None (owner) or `MANAGE_TEAM` |
 
 ---

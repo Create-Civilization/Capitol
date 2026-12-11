@@ -6,19 +6,26 @@ import com.createcivilization.capitol.common.data.SubClaimProtection;
 import com.createcivilization.capitol.common.data.Team;
 import com.createcivilization.capitol.common.managers.DatabaseManager;
 import com.createcivilization.capitol.common.modules.database.CapitolDatabase;
+import com.createcivilization.capitol.common.data.TeamMember;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimRemove;
+import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.players.GameProfileCache;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 public class SubclaimCommand {
 
@@ -26,6 +33,11 @@ public class SubclaimCommand {
 		return Commands.literal("subclaim")
 			.then(Commands.literal("list")
 				.executes(SubclaimCommand::list))
+			.then(Commands.literal("transfer")
+				.then(Commands.argument("id", StringArgumentType.word())
+					.then(Commands.argument("player", StringArgumentType.string())
+						.suggests(SubclaimCommand::suggestMembers)
+						.executes(SubclaimCommand::transfer))))
 			.then(Commands.literal("permission")
 				.then(Commands.argument("id", StringArgumentType.word())
 					.then(Commands.argument("permission_value", StringArgumentType.word())
@@ -100,6 +112,65 @@ public class SubclaimCommand {
 				.withStyle(ChatFormatting.GRAY), false);
 		}
 		return 1;
+	}
+
+	private static int transfer(CommandContext<CommandSourceStack> context) {
+		CapitolDatabase database = DatabaseManager.database;
+		Player player = context.getSource().getPlayer();
+		if (player == null) return 0;
+
+		SubClaim subClaim = getSubClaim(context, database);
+		if (subClaim == null) return 0;
+
+		boolean isOwner = database.isSubClaimOwner(subClaim.id(), player.getUUID());
+		Team team = database.getPlayerTeam(player);
+		boolean canManageTeam = team != null && Permission.MANAGE_TEAM.hasPermission(database.getPlayerPermission(player, team));
+
+		if (!isOwner && !canManageTeam) {
+			context.getSource().sendFailure(Component.translatable("commands.capitol.subclaim.not_owner").withStyle(ChatFormatting.RED));
+			return 0;
+		}
+
+		String playerName = StringArgumentType.getString(context, "player");
+		GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
+		Optional<GameProfile> profile = profileCache.get(playerName);
+		if (profile.isEmpty()) {
+			context.getSource().sendFailure(Component.translatable("commands.capitol.no_player_found", playerName).withStyle(ChatFormatting.RED));
+			return 0;
+		}
+
+		GameProfile target = profile.get();
+		Team subClaimTeam = database.getTeam(subClaim.teamId());
+		if (subClaimTeam == null || !database.isPlayerInTeam(target.getId(), subClaimTeam)) {
+			context.getSource().sendFailure(Component.translatable("commands.capitol.subclaim.transfer.not_member",
+				Component.literal(target.getName()).withStyle(ChatFormatting.WHITE)).withStyle(ChatFormatting.RED));
+			return 0;
+		}
+
+		if (database.isSubClaimOwner(subClaim.id(), target.getId())) {
+			context.getSource().sendFailure(Component.translatable("commands.capitol.subclaim.transfer.already_owner",
+				Component.literal(target.getName()).withStyle(ChatFormatting.WHITE)).withStyle(ChatFormatting.RED));
+			return 0;
+		}
+
+		database.setSubClaimOwner(subClaim.id(), target.getId());
+
+		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.subclaim.transfer.success",
+			Component.literal(subClaim.name()).withStyle(ChatFormatting.WHITE),
+			Component.literal(target.getName()).withStyle(ChatFormatting.GOLD))
+			.withStyle(ChatFormatting.GREEN), true);
+		return 1;
+	}
+
+	private static CompletableFuture<Suggestions> suggestMembers(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+		CapitolDatabase database = DatabaseManager.database;
+		Team team = database.getPlayerTeam(context.getSource().getPlayer());
+		if (team == null) return builder.buildFuture();
+		GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
+		for (TeamMember member : database.getTeamMembers(team)) {
+			profileCache.get(member.playerUUID()).ifPresent(gameProfile -> builder.suggest(gameProfile.getName()));
+		}
+		return builder.buildFuture();
 	}
 
 	private static int togglePermission(CommandContext<CommandSourceStack> context) {

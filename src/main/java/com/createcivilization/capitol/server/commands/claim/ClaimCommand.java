@@ -23,9 +23,6 @@ import java.util.UUID;
 public class ClaimCommand {
 
 	public static LiteralArgumentBuilder<CommandSourceStack> register() {
-		LiteralArgumentBuilder<CommandSourceStack> infoBuilder = Commands.literal("info")
-			.executes(ClaimCommand::info);
-
 		LiteralArgumentBuilder<CommandSourceStack> builder = Commands.literal("claim")
 			.then(Commands.literal("chunk")
 				.executes(ClaimCommand::claim));
@@ -36,11 +33,9 @@ public class ClaimCommand {
 		if (SableCompat.LOADED) {
 			builder.then(Commands.literal("sub_level")
 				.executes(ClaimCommand::claimSubLevel));
-			infoBuilder.then(Commands.literal("sub_level")
-				.executes(ClaimCommand::infoSubLevel));
 		}
 
-		return builder.then(infoBuilder);
+		return builder;
 	}
 
 	private static int claim(CommandContext<CommandSourceStack> context) {
@@ -121,44 +116,6 @@ public class ClaimCommand {
 
 		database.claimSubLevel(subLevelId, team);
 		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.claim.sub_level.success").withStyle(ChatFormatting.GREEN), true);
-		return 1;
-	}
-
-	private static int info(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
-		Player player = context.getSource().getPlayer();
-		if (player == null) return 0;
-
-		Team chunkOwner = database.getChunkOwner(player.chunkPosition(), player.level());
-		if (chunkOwner == null) {
-			context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.claim.info.unclaimed").withStyle(ChatFormatting.YELLOW), false);
-			return 1;
-		}
-
-		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.claim.info.owner",
-			Component.literal(chunkOwner.getName()).withStyle(ChatFormatting.GOLD))
-			.withStyle(ChatFormatting.GRAY), false);
-		return 1;
-	}
-
-	private static int infoSubLevel(CommandContext<CommandSourceStack> context) {
-		Player player = context.getSource().getPlayer();
-		if (player == null) return 0;
-
-		UUID subLevelId = SableCompat.getPlayerSubLevelId(player);
-		if (subLevelId == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.not_in_sub_level").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		Team owner = DatabaseManager.database.getSubLevelOwner(subLevelId);
-		if (owner == null) {
-			context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.claim.sub_level.info.unclaimed").withStyle(ChatFormatting.YELLOW), false);
-		} else {
-			context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.claim.info.owner",
-				Component.literal(owner.getName()).withStyle(ChatFormatting.GOLD))
-				.withStyle(ChatFormatting.GRAY), false);
-		}
 		return 1;
 	}
 

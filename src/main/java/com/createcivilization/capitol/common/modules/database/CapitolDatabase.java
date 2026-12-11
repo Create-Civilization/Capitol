@@ -1999,6 +1999,20 @@ public class CapitolDatabase extends Database {
 		}
 	}
 
+	// reassign the sub-claim's owner
+	public void setSubClaimOwner(UUID subClaimId, UUID newOwnerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"UPDATE sub_claims SET owner_uuid = ? WHERE id = ?")) {
+			ps.setString(1, newOwnerUuid.toString());
+			ps.setString(2, subClaimId.toString());
+			ps.execute();
+			clearSubClaimCache();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while setting sub-claim owner in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
 	// overwrite the sub-claim's member permission bitfield
 	public void setSubClaimPermissions(UUID subClaimId, long permissions) {
 		try (PreparedStatement ps = getConnection().prepareStatement(

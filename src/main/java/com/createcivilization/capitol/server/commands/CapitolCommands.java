@@ -2,6 +2,7 @@ package com.createcivilization.capitol.server.commands;
 
 import com.createcivilization.capitol.server.commands.claim.ClaimCommand;
 import com.createcivilization.capitol.server.commands.claim.UnclaimCommand;
+import com.createcivilization.capitol.server.commands.info.InfoCommand;
 import com.createcivilization.capitol.server.commands.invite.InviteCommand;
 import com.createcivilization.capitol.server.commands.team.TeamCommand;
 import com.createcivilization.capitol.server.commands.war.WarCommand;
@@ -23,6 +24,7 @@ public class CapitolCommands {
 	private static void register(RegisterCommandsEvent event) {
 		CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
 		registerCommand(dispatcher, HelpCommand.register());
+		registerCommand(dispatcher, InfoCommand.register());
 		registerCommand(dispatcher, ClaimCommand.register());
 		registerCommand(dispatcher, UnclaimCommand.register());
 		registerCommand(dispatcher, TeamCommand.register());
