@@ -6,7 +6,6 @@ import com.createcivilization.capitol.common.managers.ProtectionManager.Result;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FireBlock;
@@ -27,10 +26,10 @@ public class ClaimProtectionEvents {
 		Entity source = event.getExplosion().getDirectSourceEntity();
 
 		event.getAffectedBlocks().removeIf(blockPos ->
-			ProtectionManager.checkExplosion(level, new ChunkPos(blockPos), source) == Result.DENY);
+			ProtectionManager.checkExplosion(level, blockPos, source) == Result.DENY);
 
 		event.getAffectedEntities().removeIf(entity ->
-			ProtectionManager.checkExplosion(level, new ChunkPos(entity.blockPosition()), source) == Result.DENY);
+			ProtectionManager.checkExplosion(level, entity.blockPosition(), source) == Result.DENY);
 	}
 
 	@SubscribeEvent
@@ -40,7 +39,7 @@ public class ClaimProtectionEvents {
 		var state = level.getBlockState(pos);
 
 		if (state.getBlock() instanceof FireBlock || state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)) {
-			if (ProtectionManager.checkFireSpread(level, new ChunkPos(pos)) == Result.DENY) {
+			if (ProtectionManager.checkFireSpread(level, pos) == Result.DENY) {
 				event.setCanceled(true);
 			}
 		}
@@ -50,33 +49,28 @@ public class ClaimProtectionEvents {
 	public static void onPistonPre(PistonEvent.Pre event) {
 		Level level = (Level) event.getLevel();
 		BlockPos pistonPos = event.getPos();
-		ChunkPos pistonChunk = new ChunkPos(pistonPos);
-		ChunkPos targetChunk = new ChunkPos(pistonPos.relative(event.getDirection()));
+		BlockPos targetPos = pistonPos.relative(event.getDirection());
 
-		if (!pistonChunk.equals(targetChunk)) {
-			if (ProtectionManager.checkPistonCrossBoundary(level, pistonChunk, targetChunk) == Result.DENY) {
-				event.setCanceled(true);
-			}
+		if (ProtectionManager.checkPistonCrossBoundary(level, pistonPos, targetPos) == Result.DENY) {
+			event.setCanceled(true);
 		}
 	}
 
 	@SubscribeEvent
 	public static void onFluidPlaceBlock(BlockEvent.FluidPlaceBlockEvent event) {
 		Level level = (Level) event.getLevel();
-		ChunkPos sourceChunk = new ChunkPos(event.getLiquidPos());
-		ChunkPos targetChunk = new ChunkPos(event.getPos());
+		BlockPos sourcePos = event.getLiquidPos();
+		BlockPos targetPos = event.getPos();
 
-		if (!sourceChunk.equals(targetChunk)) {
-			if (ProtectionManager.checkFluidFlow(level, sourceChunk, targetChunk) == Result.DENY) {
-				event.setCanceled(true);
-			}
+		if (ProtectionManager.checkFluidFlow(level, sourcePos, targetPos) == Result.DENY) {
+			event.setCanceled(true);
 		}
 	}
 
 	@SubscribeEvent
 	public static void onEntityMobGriefing(EntityMobGriefingEvent event) {
 		Entity entity = event.getEntity();
-		if (ProtectionManager.checkMobGriefing(entity, entity.level(), new ChunkPos(entity.blockPosition())) == Result.DENY) {
+		if (ProtectionManager.checkMobGriefing(entity, entity.level(), entity.blockPosition()) == Result.DENY) {
 			event.setCanGrief(false);
 		}
 	}
@@ -85,7 +79,7 @@ public class ClaimProtectionEvents {
 	public static void onFarmlandTrample(BlockEvent.FarmlandTrampleEvent event) {
 		if (event.getEntity() instanceof Player) return;
 
-		if (ProtectionManager.checkCropTrample(event.getEntity().level(), new ChunkPos(event.getPos())) == Result.DENY) {
+		if (ProtectionManager.checkCropTrample(event.getEntity().level(), event.getPos()) == Result.DENY) {
 			event.setCanceled(true);
 		}
 	}

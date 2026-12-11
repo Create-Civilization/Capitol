@@ -50,12 +50,12 @@ public class SubClaimWand extends Item {
 
 	public record BoxCoords(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
 		public BoxCoords {
-			minX = Math.min(minX, maxX);
-			minY = Math.min(minY, maxY);
-			minZ = Math.min(minZ, maxZ);
-			maxX = Math.max(minX, maxX);
-			maxY = Math.max(minY, maxY);
-			maxZ = Math.max(minZ, maxZ);
+			int loX = Math.min(minX, maxX), hiX = Math.max(minX, maxX);
+			int loY = Math.min(minY, maxY), hiY = Math.max(minY, maxY);
+			int loZ = Math.min(minZ, maxZ), hiZ = Math.max(minZ, maxZ);
+			minX = loX; maxX = hiX;
+			minY = loY; maxY = hiY;
+			minZ = loZ; maxZ = hiZ;
 		}
 	}
 

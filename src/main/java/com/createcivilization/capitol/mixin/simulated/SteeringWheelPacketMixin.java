@@ -9,7 +9,6 @@ import dev.simulated_team.simulated.network.packets.SteeringWheelPacket;
 import foundry.veil.api.network.handler.ServerPacketContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -46,7 +45,7 @@ public class SteeringWheelPacketMixin {
 			return;
 		}
 
-		if(ProtectionManager.checkBlockInteract(player, block, level, new ChunkPos(pos)) == ProtectionManager.Result.DENY){
+		if(ProtectionManager.checkBlockInteract(player, block, level, pos) == ProtectionManager.Result.DENY){
 			sbe.stopHolding();
 			ci.cancel();
 		}

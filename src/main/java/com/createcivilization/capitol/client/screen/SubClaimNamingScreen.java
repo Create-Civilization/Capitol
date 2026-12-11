@@ -3,7 +3,6 @@ package com.createcivilization.capitol.client.screen;
 import com.createcivilization.capitol.Capitol;
 import com.createcivilization.capitol.common.item.SubClaimWand;
 import com.createcivilization.capitol.common.networking.packets.C2SCreateSubClaim;
-import com.createcivilization.capitol.common.networking.packets.C2SDamageWand;
 
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.client.Minecraft;
@@ -110,7 +109,6 @@ public class SubClaimNamingScreen extends Screen {
 			minX, minY, minZ,
 			maxX, maxY, maxZ
 		));
-		PacketDistributor.sendToServer(new C2SDamageWand());
 		onClose();
 	}
 

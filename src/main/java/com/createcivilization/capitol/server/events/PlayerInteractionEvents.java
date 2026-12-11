@@ -20,7 +20,6 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.FrostedIceBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -55,7 +54,7 @@ public class PlayerInteractionEvents {
 			return;
 		}
 
-		if (ProtectionManager.checkBlockBreak(player, level.getBlockState(blockPos).getBlock(), level, new ChunkPos(blockPos)) == Result.DENY) {
+		if (ProtectionManager.checkBlockBreak(player, level.getBlockState(blockPos).getBlock(), level, blockPos) == Result.DENY) {
 			event.setCanceled(true);
 			sendDenied("You can't break blocks here!", player);
 		}
@@ -91,7 +90,7 @@ public class PlayerInteractionEvents {
 			return;
 		}
 
-		if (ProtectionManager.checkBlockPlace(player, level.getBlockState(blockPos).getBlock(), level, new ChunkPos(blockPos)) == Result.DENY) {
+		if (ProtectionManager.checkBlockPlace(player, level.getBlockState(blockPos).getBlock(), level, blockPos) == Result.DENY) {
 			event.setCancellationResult(InteractionResult.FAIL);
 			event.setCanceled(true);
 			player.inventoryMenu.sendAllDataToRemote();
@@ -105,14 +104,13 @@ public class PlayerInteractionEvents {
 		BlockPos pos = event.getPos();
 		Level level = event.getLevel();
 		BlockState state = level.getBlockState(pos);
-		ChunkPos chunkPos = new ChunkPos(pos);
 
-		if (handleContainer(event, player, level, state, pos, chunkPos)) return;
-		if (handleRedstone(event, player, level, state, pos, chunkPos)) return;
-		handleGenericBlock(event, player, level, state, pos, chunkPos);
+		if (handleContainer(event, player, level, state, pos)) return;
+		if (handleRedstone(event, player, level, state, pos)) return;
+		handleGenericBlock(event, player, level, state, pos);
 	}
 
-	private static boolean handleContainer(PlayerInteractEvent.RightClickBlock event, Player player, Level level, BlockState state, BlockPos pos, ChunkPos chunkPos) {
+	private static boolean handleContainer(PlayerInteractEvent.RightClickBlock event, Player player, Level level, BlockState state, BlockPos pos) {
 		if (state.getMenuProvider(level, pos) == null) return false;
 
 		//Sable stuff
@@ -121,7 +119,7 @@ public class PlayerInteractionEvents {
 			return ProtectionManager.checkContainerOpen(player, level.getBlockState(pos).getBlock(), subLevelAccess) != Result.DENY;
 		}
 
-		if (ProtectionManager.checkContainerOpen(player, state.getBlock(), level, chunkPos) != Result.DENY) {
+		if (ProtectionManager.checkContainerOpen(player, state.getBlock(), level, pos) != Result.DENY) {
 			return true;
 		}
 
@@ -131,7 +129,7 @@ public class PlayerInteractionEvents {
 		return true;
 	}
 
-	private static boolean handleRedstone(PlayerInteractEvent.RightClickBlock event, Player player, Level level, BlockState state, BlockPos pos, ChunkPos chunkPos) {
+	private static boolean handleRedstone(PlayerInteractEvent.RightClickBlock event, Player player, Level level, BlockState state, BlockPos pos) {
 		if (!state.isSignalSource()) return false;
 
 		SubLevelAccess subLevelAccess = SableCompanion.INSTANCE.getContaining(level, pos);
@@ -139,10 +137,10 @@ public class PlayerInteractionEvents {
 			return ProtectionManager.checkRedstoneInteract(player, level.getBlockState(pos).getBlock(), subLevelAccess) != Result.DENY;
 		}
 
-		return ProtectionManager.checkRedstoneInteract(player, state.getBlock(), level, chunkPos) == Result.DENY;
+		return ProtectionManager.checkRedstoneInteract(player, state.getBlock(), level, pos) == Result.DENY;
 	}
 
-	private static void handleGenericBlock(PlayerInteractEvent.RightClickBlock event, Player player, Level level, BlockState state, BlockPos pos, ChunkPos chunkPos) {
+	private static void handleGenericBlock(PlayerInteractEvent.RightClickBlock event, Player player, Level level, BlockState state, BlockPos pos) {
 		SubLevelAccess subLevelAccess = SableCompanion.INSTANCE.getContaining(level, pos);
 		if (subLevelAccess != null) {
 			if (ProtectionManager.checkBlockInteract(player, state.getBlock(), subLevelAccess) == Result.DENY) {
@@ -151,7 +149,7 @@ public class PlayerInteractionEvents {
 			return;
 		}
 
-		if (ProtectionManager.checkBlockInteract(player, state.getBlock(), level, chunkPos) == Result.DENY) {
+		if (ProtectionManager.checkBlockInteract(player, state.getBlock(), level, pos) == Result.DENY) {
 			genericBlockFailed(event, player);
 		}
 	}
@@ -169,7 +167,7 @@ public class PlayerInteractionEvents {
 	@SubscribeEvent
 	public static void onPlayerUseItem(PlayerInteractEvent.RightClickItem event) {
 		Player player = event.getEntity();
-		if (ProtectionManager.checkItemUse(player, player.getMainHandItem().getItem(), event.getLevel(), new ChunkPos(event.getPos())) == Result.DENY) {
+		if (ProtectionManager.checkItemUse(player, player.getMainHandItem().getItem(), event.getLevel(), event.getPos()) == Result.DENY) {
 			event.setCancellationResult(InteractionResult.FAIL);
 			event.setCanceled(true);
 			player.inventoryMenu.sendAllDataToRemote();
@@ -181,7 +179,7 @@ public class PlayerInteractionEvents {
 	public static void onPlayerInteractEntity(PlayerInteractEvent.EntityInteractSpecific event) {
 		Player player = event.getEntity();
 		Entity target = event.getTarget();
-		if (ProtectionManager.checkEntityAction(player, target, Permission.INTERACT_ENTITIES, target.level(), new ChunkPos(target.getOnPos())) == Result.DENY) {
+		if (ProtectionManager.checkEntityAction(player, target, Permission.INTERACT_ENTITIES, target.level(), target.getOnPos()) == Result.DENY) {
 			event.setCancellationResult(InteractionResult.FAIL);
 			event.setCanceled(true);
 			sendDenied("You can't interact with this entity!", player);
@@ -192,7 +190,7 @@ public class PlayerInteractionEvents {
 	public static void onAttackEntity(AttackEntityEvent event) {
 		Player player = event.getEntity();
 		Entity target = event.getTarget();
-		ChunkPos pos = new ChunkPos(target.getOnPos());
+		BlockPos pos = target.getOnPos();
 		Level level = target.level();
 
 		if (target instanceof Player) {
@@ -230,7 +228,7 @@ public class PlayerInteractionEvents {
 	public static void onItemDrop(ItemTossEvent event) {
 		Player player = event.getPlayer();
 		ItemStack itemStack = event.getEntity().getItem();
-		if (ProtectionManager.checkPlayerAction(player, Permission.DROP_ITEMS, player.level(), new ChunkPos(player.getOnPos())) == Result.DENY) {
+		if (ProtectionManager.checkPlayerAction(player, Permission.DROP_ITEMS, player.level(), player.getOnPos()) == Result.DENY) {
 			event.setCanceled(true);
 			player.addItem(itemStack);
 			sendDenied("You can't drop items here!", player);
@@ -240,7 +238,7 @@ public class PlayerInteractionEvents {
 	@SubscribeEvent
 	public static void onFarmLandTrample(BlockEvent.FarmlandTrampleEvent event) {
 		if (event.getEntity() instanceof Player player) {
-			if (ProtectionManager.checkPlayerAction(player, Permission.CROP_TRAMPLE, player.level(), new ChunkPos(event.getPos())) == Result.DENY) {
+			if (ProtectionManager.checkPlayerAction(player, Permission.CROP_TRAMPLE, player.level(), event.getPos()) == Result.DENY) {
 				event.setCanceled(true);
 				sendDenied("You can't trample crops here!", player);
 			}
@@ -251,7 +249,7 @@ public class PlayerInteractionEvents {
 	public static void onFrostWalk(BlockEvent.EntityPlaceEvent event) {
 		if (event.getEntity() instanceof Player player) {
 			if (event.getPlacedBlock().getBlock() instanceof FrostedIceBlock) {
-				if (ProtectionManager.checkPlayerAction(player, Permission.FROST_WALKING, player.level(), new ChunkPos(event.getPos())) == Result.DENY) {
+				if (ProtectionManager.checkPlayerAction(player, Permission.FROST_WALKING, player.level(), event.getPos()) == Result.DENY) {
 					event.setCanceled(true);
 				}
 			}
@@ -261,10 +259,10 @@ public class PlayerInteractionEvents {
 	@SubscribeEvent
 	public static void onPickupEvent(ItemEntityPickupEvent.Pre event) {
 		Player player = event.getPlayer();
-		ChunkPos chunkPos = new ChunkPos(event.getItemEntity().getOnPos());
+		BlockPos pos = event.getItemEntity().getOnPos();
 		Level level = event.getItemEntity().level();
 
-		if (ProtectionManager.checkPlayerAction(player, Permission.PICKUP_ITEMS, level, chunkPos) == Result.DENY) {
+		if (ProtectionManager.checkPlayerAction(player, Permission.PICKUP_ITEMS, level, pos) == Result.DENY) {
 			event.setCanPickup(TriState.FALSE);
 			sendDenied("You can't pick up items here!", player);
 			return;
@@ -272,14 +270,14 @@ public class PlayerInteractionEvents {
 
 		ItemEntity item = event.getItemEntity();
 		if (item.getPersistentData().getBoolean("MobDeathDrop")) {
-			if (ProtectionManager.checkPlayerAction(player, Permission.MOB_LOOT, level, chunkPos) == Result.DENY) {
+			if (ProtectionManager.checkPlayerAction(player, Permission.MOB_LOOT, level, pos) == Result.DENY) {
 				event.setCanPickup(TriState.FALSE);
 				sendDenied("You can't pick up mob loot here!", player);
 				return;
 			}
 		}
 		if (item.getPersistentData().getBoolean("DeathDrop")) {
-			if (ProtectionManager.checkPlayerAction(player, Permission.PLAYER_DEATH_LOOT, level, chunkPos) == Result.DENY) {
+			if (ProtectionManager.checkPlayerAction(player, Permission.PLAYER_DEATH_LOOT, level, pos) == Result.DENY) {
 				event.setCanPickup(TriState.FALSE);
 				sendDenied("You can't pick up death loot here!", player);
 			}
@@ -289,7 +287,7 @@ public class PlayerInteractionEvents {
 	@SubscribeEvent
 	public static void onXpOrbPickUp(PlayerXpEvent.PickupXp event) {
 		Player player = event.getEntity();
-		if (ProtectionManager.checkPlayerAction(player, Permission.PICKUP_XP, event.getOrb().level(), new ChunkPos(event.getOrb().getOnPos())) == Result.DENY) {
+		if (ProtectionManager.checkPlayerAction(player, Permission.PICKUP_XP, event.getOrb().level(), event.getOrb().getOnPos()) == Result.DENY) {
 			event.setCanceled(true);
 			sendDenied("You can't pick up XP here!", player);
 		}
@@ -298,7 +296,7 @@ public class PlayerInteractionEvents {
 	@SubscribeEvent
 	public static void onPlayerChorusFruit(EntityTeleportEvent.ChorusFruit event) {
 		if (event.getEntity() instanceof Player player) {
-			if (ProtectionManager.checkPlayerAction(player, Permission.CHORUS_FRUIT_TELEPORT, player.level(), new ChunkPos(player.getOnPos())) == Result.DENY) {
+			if (ProtectionManager.checkPlayerAction(player, Permission.CHORUS_FRUIT_TELEPORT, player.level(), player.getOnPos()) == Result.DENY) {
 				event.setCanceled(true);
 				sendDenied("You can't teleport here!", player);
 			}
@@ -309,7 +307,7 @@ public class PlayerInteractionEvents {
 	public static void onNetherPortalUse(EntityTravelToDimensionEvent event) {
 		if (event.getDimension() != Level.NETHER) return;
 		if (event.getEntity() instanceof Player player) {
-			if (ProtectionManager.checkPlayerAction(player, Permission.USE_NETHER_PORTALS, player.level(), new ChunkPos(player.getOnPos())) == Result.DENY) {
+			if (ProtectionManager.checkPlayerAction(player, Permission.USE_NETHER_PORTALS, player.level(), player.getOnPos()) == Result.DENY) {
 				event.setCanceled(true);
 				sendDenied("You can't use portals here!", player);
 			}

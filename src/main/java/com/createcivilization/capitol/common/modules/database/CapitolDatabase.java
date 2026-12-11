@@ -23,6 +23,7 @@ public class CapitolDatabase extends Database {
 	private final ConcurrentHashMap<UUID, Long> teamPermissionsCache = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<UUID, Map<UUID, Long>> playerPermCache = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<UUID, Map<UUID, Optional<Long>>> individualPermCache = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, Map<Long, List<SubClaim>>> subClaimChunkCache = new ConcurrentHashMap<>();
 
 	public void clearCache() {
 		chunkOwnerCache.clear();
@@ -30,6 +31,12 @@ public class CapitolDatabase extends Database {
 		teamPermissionsCache.clear();
 		playerPermCache.clear();
 		individualPermCache.clear();
+		subClaimChunkCache.clear();
+	}
+
+	/** Clears the per-chunk sub-claim cache; call after any write to the {@code sub_claims} table. */
+	public void clearSubClaimCache() {
+		subClaimChunkCache.clear();
 	}
 
 	/**
@@ -356,6 +363,7 @@ public class CapitolDatabase extends Database {
 		teamPermissionsCache.remove(teamId);
 		playerPermCache.remove(teamId);
 		individualPermCache.remove(teamId);
+		clearSubClaimCache();
 	}
 
 	/**
@@ -520,7 +528,20 @@ public class CapitolDatabase extends Database {
 				break;
 			}
 		}
-		if (leaderId == null || leaderId.equals(departingPlayer)) return;
+		if (leaderId == null) {
+			try (PreparedStatement ps = getConnection().prepareStatement(
+				"DELETE FROM sub_claims WHERE owner_uuid = ? AND team_id = ?")) {
+				ps.setString(1, departingPlayer.toString());
+				ps.setString(2, team.getId().toString());
+				ps.execute();
+			} catch (SQLException e) {
+				Capitol.LOGGER.error("Error while deleting orphaned sub-claims on leave.", e);
+				throw new RuntimeException(e);
+			}
+			clearSubClaimCache();
+			return;
+		}
+		if (leaderId.equals(departingPlayer)) return;
 
 		// names the leader already owns, plus names assigned during this transfer
 		Set<String> takenNames = new HashSet<>();
@@ -550,6 +571,7 @@ public class CapitolDatabase extends Database {
 				throw new RuntimeException(e);
 			}
 		}
+		clearSubClaimCache();
 	}
 
 	/**
@@ -564,6 +586,7 @@ public class CapitolDatabase extends Database {
 			ps.setString(1, newName);
 			ps.setString(2, subClaimId.toString());
 			ps.execute();
+			clearSubClaimCache();
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while updating sub-claim name in database.", e);
 			throw new RuntimeException(e);
@@ -1254,6 +1277,7 @@ public class CapitolDatabase extends Database {
 			"DELETE FROM sub_claims WHERE team_id = ?")) {
 			ps.setString(1, team.getId().toString());
 			ps.execute();
+			clearSubClaimCache();
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while deleting all sub-claims for team from database.", e);
 			throw new RuntimeException(e);
@@ -1742,6 +1766,7 @@ public class CapitolDatabase extends Database {
 			ps.setLong(12, subClaim.permissions());
 			ps.setLong(13, subClaim.protections());
 			ps.execute();
+			clearSubClaimCache();
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while inserting sub-claim into database.", e);
 			throw new RuntimeException(e);
@@ -1758,6 +1783,7 @@ public class CapitolDatabase extends Database {
 			"DELETE FROM sub_claims WHERE id = ?")) {
 			ps.setString(1, id.toString());
 			ps.execute();
+			clearSubClaimCache();
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while deleting sub-claim from database.", e);
 			throw new RuntimeException(e);
@@ -1802,6 +1828,7 @@ public class CapitolDatabase extends Database {
 			delete.setInt(4, minBlockZ);
 			delete.setInt(5, maxBlockZ);
 			delete.execute();
+			clearSubClaimCache();
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while deleting sub-claims intersecting chunk from database.", e);
 			throw new RuntimeException(e);
@@ -1840,23 +1867,42 @@ public class CapitolDatabase extends Database {
 	 * @return the containing {@link SubClaim}, or {@code null} if none
 	 */
 	public SubClaim getSubClaimAt(String dimension, int x, int y, int z) {
+		int chunkX = Math.floorDiv(x, 16);
+		int chunkZ = Math.floorDiv(z, 16);
+		for (SubClaim subClaim : getSubClaimsInChunk(dimension, chunkX, chunkZ)) {
+			if (subClaim.contains(x, y, z)) return subClaim;
+		}
+		return null;
+	}
+
+	/** Returns every sub-claim overlapping the given chunk in {@code dimension}, cached per chunk. */
+	public List<SubClaim> getSubClaimsInChunk(String dimension, int chunkX, int chunkZ) {
+		Map<Long, List<SubClaim>> dimCache = subClaimChunkCache.computeIfAbsent(dimension, k -> new ConcurrentHashMap<>());
+		long key = ChunkPos.asLong(chunkX, chunkZ);
+		List<SubClaim> cached = dimCache.get(key);
+		if (cached != null) return cached;
+
+		int minBlockX = chunkX * 16;
+		int minBlockZ = chunkZ * 16;
+		int maxBlockX = minBlockX + 15;
+		int maxBlockZ = minBlockZ + 15;
+		List<SubClaim> result = new ArrayList<>();
 		try (PreparedStatement ps = getConnection().prepareStatement(
-			"SELECT * FROM sub_claims WHERE dimension = ? AND min_x <= ? AND max_x >= ? AND min_y <= ? AND max_y >= ? AND min_z <= ? AND max_z >= ? LIMIT 1")) {
+			"SELECT * FROM sub_claims WHERE dimension = ? AND max_x >= ? AND min_x <= ? AND max_z >= ? AND min_z <= ?")) {
 			ps.setString(1, dimension);
-			ps.setInt(2, x);
-			ps.setInt(3, x);
-			ps.setInt(4, y);
-			ps.setInt(5, y);
-			ps.setInt(6, z);
-			ps.setInt(7, z);
+			ps.setInt(2, minBlockX);
+			ps.setInt(3, maxBlockX);
+			ps.setInt(4, minBlockZ);
+			ps.setInt(5, maxBlockZ);
 			try (ResultSet rs = ps.executeQuery()) {
-				if (rs.next()) return SubClaim.fromResultSet(rs);
-				return null;
+				while (rs.next()) result.add(SubClaim.fromResultSet(rs));
 			}
 		} catch (SQLException e) {
-			Capitol.LOGGER.error("Error while getting sub-claim at position from database.", e);
+			Capitol.LOGGER.error("Error while loading sub-claims for chunk from database.", e);
 			throw new RuntimeException(e);
 		}
+		dimCache.put(key, result);
+		return result;
 	}
 
 	// one sub-claim by id, or null
@@ -1912,6 +1958,7 @@ public class CapitolDatabase extends Database {
 			ps.setLong(1, permissions);
 			ps.setString(2, subClaimId.toString());
 			ps.execute();
+			clearSubClaimCache();
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while setting sub-claim permissions in database.", e);
 			throw new RuntimeException(e);
@@ -1941,6 +1988,7 @@ public class CapitolDatabase extends Database {
 			Capitol.LOGGER.error("Error while toggling sub-claim permission", e);
 			throw new RuntimeException(e);
 		}
+		clearSubClaimCache();
 		return newState;
 	}
 
@@ -1982,6 +2030,7 @@ public class CapitolDatabase extends Database {
 			Capitol.LOGGER.error("Error while toggling sub-claim protection", e);
 			throw new RuntimeException(e);
 		}
+		clearSubClaimCache();
 		return newState;
 	}
 }

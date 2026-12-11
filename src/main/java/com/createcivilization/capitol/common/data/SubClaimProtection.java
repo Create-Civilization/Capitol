@@ -12,7 +12,7 @@ public enum SubClaimProtection {
 	FIRE            (1L << 2, "fire"),
 	PISTON          (1L << 3, "piston"),
 	FLUID_FLOW      (1L << 4, "fluid_flow"),
-	CROP_TRAMPLING  (1L << 6, "crop_trampling");
+	CROP_TRAMPLING  (1L << 5, "crop_trampling");
 
 	private final long bit;
 	private final String key;

@@ -80,6 +80,15 @@ public class ServerPayloadHandler {
 			Optional.ofNullable(database.getCapitolBlockIdForChunk(chunkPos, context.player().level()))
 		);
 		PacketDistributor.sendToPlayersTrackingChunk((ServerLevel) context.player().level(), chunkPos, packet);
+
+		String dimension = context.player().level().dimension().location().toString();
+		for (SubClaim subClaim : database.getSubClaimsInChunk(dimension, chunkPos.x, chunkPos.z)) {
+			PacketDistributor.sendToPlayer((ServerPlayer) context.player(), new S2CSubClaimData(
+				subClaim.id(), subClaim.dimension(),
+				subClaim.minX(), subClaim.minY(), subClaim.minZ(),
+				subClaim.maxX(), subClaim.maxY(), subClaim.maxZ()
+			));
+		}
 	}
 
 	private static boolean isOutsideClaimRadius(Player player, ChunkPos targetChunk) {
@@ -333,16 +342,21 @@ public class ServerPayloadHandler {
 
 			database.addSubClaim(subClaim);
 
-			// broadcast to players near the sub-claim
-			int centreX = (subClaim.minX() + subClaim.maxX()) / 2;
-			int centreZ = (subClaim.minZ() + subClaim.maxZ()) / 2;
-			ChunkPos centreChunk = new ChunkPos(new BlockPos(centreX, 0, centreZ));
+			ItemStack held = player.getMainHandItem();
+			if (held.getItem() instanceof SubClaimWand) {
+				held.hurtAndBreak(1, (ServerLevel) player.level(), player, item -> {});
+			}
+
 			S2CSubClaimData subClaimPacket = new S2CSubClaimData(
 				subClaim.id(), subClaim.dimension(),
 				subClaim.minX(), subClaim.minY(), subClaim.minZ(),
 				subClaim.maxX(), subClaim.maxY(), subClaim.maxZ()
 			);
-			PacketDistributor.sendToPlayersTrackingChunk((ServerLevel) player.level(), centreChunk, subClaimPacket);
+			for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+				for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+					PacketDistributor.sendToPlayersTrackingChunk((ServerLevel) player.level(), new ChunkPos(chunkX, chunkZ), subClaimPacket);
+				}
+			}
 
 			player.displayClientMessage(Component.translatable("commands.capitol.sub_claim.created", packet.name()), false);
 		});
