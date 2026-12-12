@@ -1255,6 +1255,36 @@ public class CapitolDatabase extends Database {
 		return false;
 	}
 
+	// would unclaiming chunkPos leave any of the team's other chunks unable to
+	// reach a capitol block through same-team chunks? seeds are chunks inside a
+	// capitol block radius; with no seeds there is nothing to anchor to so we allow it
+	public boolean wouldOrphanClaims(Team team, ChunkPos chunkPos, Level level) {
+		String dim = level.dimension().location().toString();
+		Set<Long> remaining = new HashSet<>();
+		for (ClaimedChunk chunk : getTeamChunks(team)) {
+			if (!chunk.dimension().equals(dim)) continue;
+			long key = ChunkPos.asLong(chunk.chunkX(), chunk.chunkZ());
+			if (key != chunkPos.toLong()) remaining.add(key);
+		}
+		if (remaining.isEmpty()) return false;
+
+		Deque<Long> queue = new ArrayDeque<>();
+		Set<Long> reached = new HashSet<>();
+		for (long key : remaining) {
+			if (isChunkInCapitolBlockRadius(team, new ChunkPos(key), level) && reached.add(key)) queue.add(key);
+		}
+		if (reached.isEmpty()) return false;
+
+		while (!queue.isEmpty()) {
+			ChunkPos current = new ChunkPos(queue.poll());
+			for (Direction dir : Direction.Plane.HORIZONTAL) {
+				long neighbor = ChunkPos.asLong(current.x + dir.getStepX(), current.z + dir.getStepZ());
+				if (remaining.contains(neighbor) && reached.add(neighbor)) queue.add(neighbor);
+			}
+		}
+		return reached.size() != remaining.size();
+	}
+
 	/**
 	 * Unclaims a chunk by removing it from the {@code chunks} table
 	 * and decrementing the owning team's {@code current_claims} counter.

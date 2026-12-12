@@ -38,6 +38,7 @@ Land claiming commands. The player must be in a team to use these.
 | Command        | Syntax                          | Description                                                                                              | Permission     |
 |----------------|---------------------------------|----------------------------------------------------------------------------------------------------------|----------------|
 | chunk          | `/capitol claim chunk`          | Claims the chunk the player is standing in for their team.                                               | `CLAIM_CHUNKS` |
+| radius         | `/capitol claim radius <n>`     | Claims every connectable chunk within radius `n` (1-8), waving outward from existing territory or a Capitol block area. Skips others' chunks and stops at the claim limit. | `CLAIM_CHUNKS` |
 | sub_level      | `/capitol claim sub_level`      | Claims the Create sub-level the player is currently inside. Only registered if Sable is loaded.          | `CLAIM_CHUNKS` |
 
 ---
@@ -57,7 +58,8 @@ Location-based info for where the player is standing.
 
 | Command   | Syntax                       | Description                                                                                       | Permission       |
 |-----------|------------------------------|---------------------------------------------------------------------------------------------------|------------------|
-| chunk     | `/capitol unclaim chunk`     | Unclaims the chunk the player is standing in. Must be owned by the player's team.                 | `UNCLAIM_CHUNKS` |
+| chunk     | `/capitol unclaim chunk`     | Unclaims the chunk the player is standing in. Must be owned by the player's team. Blocked if it would cut remaining territory off from a Capitol block. | `UNCLAIM_CHUNKS` |
+| radius    | `/capitol unclaim radius <n>` | Unclaims the team's chunks within radius `n` (1-8), peeling from the outside in. Keeps any chunk whose removal would orphan territory. | `UNCLAIM_CHUNKS` |
 | sub_level | `/capitol unclaim sub_level` | Unclaims the Create sub-level the player is currently inside. Only registered if Sable is loaded. | `UNCLAIM_CHUNKS` |
 
 ---

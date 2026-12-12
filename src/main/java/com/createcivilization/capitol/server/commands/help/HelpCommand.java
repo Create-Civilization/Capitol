@@ -24,7 +24,9 @@ public class HelpCommand {
 		msg.append(entry("/capitol info", Component.translatable("commands.capitol.help.claim.info")));
 		msg.append(entry("/capitol info sub_level", Component.translatable("commands.capitol.help.claim.info.sub_level")));
 		msg.append(entry("/capitol claim auto", Component.translatable("commands.capitol.help.claim.auto")));
+		msg.append(entry("/capitol claim radius <n>", Component.translatable("commands.capitol.help.claim.radius")));
 		msg.append(entry("/capitol unclaim chunk", Component.translatable("commands.capitol.help.unclaim.chunk")));
+		msg.append(entry("/capitol unclaim radius <n>", Component.translatable("commands.capitol.help.unclaim.radius")));
 		msg.append(entry("/capitol unclaim sub_level", Component.translatable("commands.capitol.help.unclaim.sub_level")));
 		msg.append(entry("/capitol team create <name> <tag> <color> [desc]", Component.translatable("commands.capitol.help.team.create")));
 		msg.append(entry("/capitol team info", Component.translatable("commands.capitol.help.team.info")));
