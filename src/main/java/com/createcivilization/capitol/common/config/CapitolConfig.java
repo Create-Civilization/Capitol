@@ -19,10 +19,15 @@ public class CapitolConfig {
 	// Teams
 	public static final ModConfigSpec.IntValue MAX_TEAM_MEMBERS;
 	public static final ModConfigSpec.IntValue INVITE_EXPIRY_SECONDS;
+	public static final ModConfigSpec.BooleanValue DISPLAY_TAGS_IN_CHAT;
+	public static final ModConfigSpec.BooleanValue DISPLAY_TAGS_IN_TAB_LIST;
+	public static final ModConfigSpec.ConfigValue<String> TEAM_TAG_CHAT_FORMAT;
+	public static final ModConfigSpec.ConfigValue<String> TEAM_TAG_LIST_FORMAT;
 
 	// Roles
 	public static final ModConfigSpec.IntValue MAX_ROLES_PER_TEAM;
 	public static final ModConfigSpec.IntValue MAX_EXTRA_ROLES_PER_MEMBER;
+	public static final ModConfigSpec.BooleanValue ALLOW_PLAYER_ROLE_COLOURS;
 
 	// Sub-claims
 	public static final ModConfigSpec.IntValue MAX_SUB_CLAIMS_PER_PLAYER;
@@ -140,6 +145,22 @@ public class CapitolConfig {
 			.comment("How long a team invite stays valid, in seconds.")
 			.defineInRange("inviteExpirySeconds", 120, 1, Integer.MAX_VALUE);
 
+		DISPLAY_TAGS_IN_CHAT = builder
+			.comment("Whether chat messages show the sender's team tag.")
+			.define("displayTagsInChat", true);
+
+		DISPLAY_TAGS_IN_TAB_LIST = builder
+			.comment("Whether the tab list shows each player's team tag.")
+			.define("displayTagsInTabList", true);
+
+		TEAM_TAG_CHAT_FORMAT = builder
+			.comment("Chat name format. %t = team tag, %p = player name.")
+			.define("teamTagChatFormat", "<[%t] %p>");
+
+		TEAM_TAG_LIST_FORMAT = builder
+			.comment("Tab list name format. %t = team tag, %p = player name.")
+			.define("teamTagListFormat", "[%t] %p");
+
 		builder.pop();
 
 		builder.comment("Role management caps.").push("roles");
@@ -151,6 +172,10 @@ public class CapitolConfig {
 		MAX_EXTRA_ROLES_PER_MEMBER = builder
 			.comment("Maximum extra roles a member can hold on top of their base role. 0 = unlimited.")
 			.defineInRange("maxExtraRolesPerMember", 5, 0, Integer.MAX_VALUE);
+
+		ALLOW_PLAYER_ROLE_COLOURS = builder
+			.comment("Let a member's role colour override the team colour on their tag. Falls back to the team colour.")
+			.define("allowPlayerRoleColours", true);
 
 		builder.pop();
 
