@@ -6,7 +6,7 @@ import net.minecraft.network.codec.StreamCodec;
 
 import java.util.UUID;
 
-// a team member as shown in the book: uuid + display name
+// a team member as shown in the Manager GUI: uuid + display name
 public record CapitolMember(UUID uuid, String name) {
 
 	public static final StreamCodec<ByteBuf, CapitolMember> STREAM_CODEC = StreamCodec.composite(

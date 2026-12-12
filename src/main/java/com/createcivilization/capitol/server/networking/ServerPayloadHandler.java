@@ -8,25 +8,72 @@ import com.createcivilization.capitol.common.data.CapitolTier;
 import com.createcivilization.capitol.common.data.Permission;
 import com.createcivilization.capitol.common.data.SubClaim;
 import com.createcivilization.capitol.common.data.SubClaimProtection;
+import com.createcivilization.capitol.common.data.SubClaimSummary;
 import com.createcivilization.capitol.common.data.Team;
 import com.createcivilization.capitol.common.data.TeamMember;
+import com.createcivilization.capitol.common.data.TeamRole;
 import com.createcivilization.capitol.common.item.SubClaimWand;
+import com.createcivilization.capitol.common.data.MailTargetKind;
 import com.createcivilization.capitol.common.managers.DatabaseManager;
+import com.createcivilization.capitol.common.managers.MailManager;
+import com.createcivilization.capitol.common.managers.RoleManager;
+import com.createcivilization.capitol.common.managers.SubClaimManager;
+import com.createcivilization.capitol.common.managers.TeamLifecycleManager;
 import com.createcivilization.capitol.common.modules.database.CapitolDatabase;
+import com.createcivilization.capitol.common.networking.packets.C2SAssignRole;
 import com.createcivilization.capitol.common.networking.packets.C2SChunkRequest;
+import com.createcivilization.capitol.common.networking.packets.C2SCreateRole;
+import com.createcivilization.capitol.common.networking.packets.C2SDeleteRole;
+import com.createcivilization.capitol.common.networking.packets.C2SEditRole;
+import com.createcivilization.capitol.common.networking.packets.C2SKickMember;
+import com.createcivilization.capitol.common.networking.packets.C2SMoveRole;
+import com.createcivilization.capitol.common.networking.packets.C2SSetRolePermissions;
+import com.createcivilization.capitol.common.networking.packets.C2STransferLeadership;
+import com.createcivilization.capitol.common.networking.packets.C2SLeaveTeam;
+import com.createcivilization.capitol.common.networking.packets.C2SRequestDisband;
+import com.createcivilization.capitol.common.networking.packets.C2SRespondDisband;
+import com.createcivilization.capitol.common.networking.packets.C2SCancelDisband;
 import com.createcivilization.capitol.common.networking.packets.C2SCreateSubClaim;
+import com.createcivilization.capitol.common.networking.packets.C2STransferSubClaim;
+import com.createcivilization.capitol.common.networking.packets.C2SDeleteSubClaim;
+import com.createcivilization.capitol.common.networking.packets.C2SRenameSubClaim;
+import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimPermissions;
+import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimProtections;
+import com.createcivilization.capitol.common.networking.packets.C2SRequestSubClaims;
+import com.createcivilization.capitol.common.networking.packets.C2SRequestSubClaimDetail;
+import com.createcivilization.capitol.common.networking.packets.C2SSetSubClaimPlayerPermission;
+import com.createcivilization.capitol.common.networking.packets.C2SAddSubClaimPlayer;
+import com.createcivilization.capitol.common.networking.packets.C2SRemoveSubClaimPlayer;
+import com.createcivilization.capitol.common.networking.packets.S2CSubClaimsPage;
+import com.createcivilization.capitol.common.networking.packets.C2SEditTeam;
+import com.createcivilization.capitol.common.networking.packets.C2SRequestTeamDirectory;
+import com.createcivilization.capitol.common.networking.packets.C2SRevokeInvite;
+import com.createcivilization.capitol.common.networking.packets.C2SCreateSubTab;
+import com.createcivilization.capitol.common.networking.packets.C2SRenameSubTab;
+import com.createcivilization.capitol.common.networking.packets.C2SDeleteSubTab;
+import com.createcivilization.capitol.common.data.TeamSubTab;
+import com.createcivilization.capitol.common.networking.packets.C2SOpenManagerGui;
+import com.createcivilization.capitol.common.networking.packets.S2COpenManagerGui;
+import com.createcivilization.capitol.common.managers.TeamDirectoryManager;
 import com.createcivilization.capitol.common.networking.packets.C2SDamageWand;
 import com.createcivilization.capitol.common.networking.packets.C2SClaimChunk;
 import com.createcivilization.capitol.common.networking.packets.C2SInvitePlayer;
+import com.createcivilization.capitol.common.networking.packets.C2SMailAction;
+import com.createcivilization.capitol.common.networking.packets.C2SOpenMail;
+import com.createcivilization.capitol.common.networking.packets.C2SRequestInbox;
+import com.createcivilization.capitol.common.networking.packets.C2SSendMail;
 import com.createcivilization.capitol.common.networking.packets.C2SNameCapitolBlock;
 import com.createcivilization.capitol.common.networking.packets.C2SCancelCapitolBlockNaming;
 import com.createcivilization.capitol.common.networking.packets.C2SSetCapitolBlockMayor;
 import com.createcivilization.capitol.common.networking.packets.C2STeamChat;
 import com.createcivilization.capitol.common.networking.packets.C2SUnclaimChunk;
 import com.createcivilization.capitol.common.networking.packets.C2SUpgradeCapitolBlock;
+import com.createcivilization.capitol.common.networking.packets.S2CActionResult;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimData;
 import com.createcivilization.capitol.common.networking.packets.S2CSubClaimRemove;
 import com.createcivilization.capitol.common.networking.packets.S2CChunkData;
+import com.createcivilization.capitol.common.networking.packets.S2CMailBody;
+import com.createcivilization.capitol.common.networking.packets.S2CMailUnread;
 import com.createcivilization.capitol.common.networking.packets.S2CChunkRemove;
 import com.createcivilization.capitol.common.networking.packets.S2COpenCapitolNamingScreen;
 import com.createcivilization.capitol.common.networking.packets.S2COpenCapitolScreen;
@@ -48,9 +95,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.HashSet;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -91,6 +141,29 @@ public class ServerPayloadHandler {
 		}
 	}
 
+	private static String blockName(CapitolBlockData data) {
+		return data.name() == null ? ("block #" + data.id()) : data.name();
+	}
+
+	// true when any requested chunk sits inside a block this player runs
+	private static boolean isMayorOfAny(Player player, Team team, long[] packedChunks) {
+		CapitolDatabase database = DatabaseManager.database;
+		for (long packed : packedChunks) {
+			if (database.getMayorBlockAt(player.getUUID(), new ChunkPos(packed), player.level(), team) != null) return true;
+		}
+		return false;
+	}
+
+	// optional per-tier cap; off unless enforceCapitolTierClaimLimits is enabled
+	private static boolean tierCapReached(CapitolDatabase database, long capitolBlockId, Level level) {
+		if (!CapitolConfig.ENFORCE_CAPITOL_TIER_CLAIM_LIMITS.get()) return false;
+		CapitolBlockData data = database.getCapitolBlockById(capitolBlockId);
+		if (data == null || data.tier() == null) return false;
+		int max = data.tier().maxClaims();
+		if (max <= 0) return false;
+		return database.countChunksForCapitolBlock(capitolBlockId, level.dimension().location().toString()) >= max;
+	}
+
 	private static boolean isOutsideClaimRadius(Player player, ChunkPos targetChunk) {
 		int claimRadius = CapitolConfig.CLAIM_RADIUS.get();
 		if (claimRadius <= 0) return false;
@@ -109,8 +182,10 @@ public class ServerPayloadHandler {
 			return;
 		}
 
-		if (!Permission.CLAIM_CHUNKS.hasPermission(database.getPlayerPermission(player, team))) {
-			player.displayClientMessage(Component.literal("You do not have permission to claim chunks").withStyle(ChatFormatting.RED), false);
+		boolean globalClaim = Permission.CLAIM_CHUNKS.hasPermission(database.getPlayerPermission(player, team));
+		// a mayor may still claim inside their own block's area
+		if (!globalClaim && !isMayorOfAny(player, team, request.packedChunkPositions())) {
+			player.displayClientMessage(Component.translatable("commands.capitol.claim.no_permission").withStyle(ChatFormatting.RED), false);
 			return;
 		}
 
@@ -179,6 +254,14 @@ public class ServerPayloadHandler {
 			ChunkPos chunkPos = new ChunkPos(packedPos);
 			if (isOutsideClaimRadius(player, chunkPos)) continue;
 
+			// a mayor-claimed chunk belongs to their block
+			Long mayorBlock = null;
+			if (!globalClaim) {
+				mayorBlock = database.getMayorBlockAt(player.getUUID(), chunkPos, player.level(), team);
+				if (mayorBlock == null) continue;
+				if (tierCapReached(database, mayorBlock, player.level())) continue;
+			}
+
 			Team existingOwner = database.getChunkOwner(chunkPos, player.level());
 			if (existingOwner != null) continue;
 
@@ -187,8 +270,8 @@ public class ServerPayloadHandler {
 				continue;
 			}
 
-			database.claimChunk(team, chunkPos, player.level());
-			S2CChunkData packet = new S2CChunkData(chunkPos.toLong(), team, Optional.empty());
+			database.claimChunk(team, chunkPos, player.level(), mayorBlock);
+			S2CChunkData packet = new S2CChunkData(chunkPos.toLong(), team, Optional.ofNullable(mayorBlock));
 			PacketDistributor.sendToPlayersTrackingChunk((ServerLevel) player.level(), chunkPos, packet);
 			claimed++;
 		}
@@ -213,10 +296,7 @@ public class ServerPayloadHandler {
 			return;
 		}
 
-		if (!Permission.UNCLAIM_CHUNKS.hasPermission(database.getPlayerPermission(player, team))) {
-			player.displayClientMessage(Component.literal("You do not have permission to unclaim chunks").withStyle(ChatFormatting.RED), false);
-			return;
-		}
+		boolean globalUnclaim = Permission.UNCLAIM_CHUNKS.hasPermission(database.getPlayerPermission(player, team));
 
 		int unclaimed = 0;
 		// de-duplicated across chunks: one sub-claim can touch several unclaimed chunks
@@ -229,6 +309,11 @@ public class ServerPayloadHandler {
 			Team existingOwner = database.getChunkOwner(chunkPos, player.level());
 			if (existingOwner == null) continue;
 			if (!existingOwner.getId().equals(team.getId())) continue;
+
+			// without the global permission a mayor may only unclaim their own block's chunks
+			if (!globalUnclaim && database.getMayorBlockAt(player.getUUID(), chunkPos, player.level(), team) == null) {
+				continue;
+			}
 
 			for (SubClaim subClaim : database.unclaimChunk(team, chunkPos, player.level())) {
 				removedSubClaims.putIfAbsent(subClaim.id(), subClaim);
@@ -267,8 +352,10 @@ public class ServerPayloadHandler {
 			Team team = database.getPlayerTeam(player);
 			if (team == null) return;
 
-			if (!Permission.CLAIM_SUB_CLAIMS.hasPermission(database.getPlayerPermission(player, team))) {
-				player.displayClientMessage(Component.literal("You do not have permission to create sub-claims").withStyle(ChatFormatting.RED), false);
+			// permission + per-player cap both live in SubClaimManager
+			RoleManager.Check created = SubClaimManager.canCreate(player, team);
+			if (!created.ok()) {
+				player.displayClientMessage(Component.translatable(created.langKey(), created.args()).withStyle(ChatFormatting.RED), false);
 				return;
 			}
 
@@ -336,7 +423,8 @@ public class ServerPayloadHandler {
 				minX, minY, minZ,
 				maxX, maxY, maxZ,
 				player.getUUID(),
-				Permission.of(Permission.values()),
+				// members start with the baseline member permissions, narrowed to what a sub-claim may grant
+				TeamRole.memberPermissions() & Permission.subClaimMask(),
 				SubClaimProtection.configDefaults()
 			);
 
@@ -392,6 +480,7 @@ public class ServerPayloadHandler {
 		player.displayClientMessage(Component.translatable("commands.capitol.team.invite.success",
 			Component.literal(playerToInvite.getName().getString()).withStyle(ChatFormatting.WHITE))
 			.withStyle(ChatFormatting.GRAY), false);
+		TeamDirectoryManager.broadcast(team);
 	}
 
 	// the naming screen confirmed: register the block (name is globally unique)
@@ -399,11 +488,21 @@ public class ServerPayloadHandler {
 	public static void handleNameCapitolBlock(final C2SNameCapitolBlock request, final IPayloadContext context) {
 		CapitolDatabase database = DatabaseManager.database;
 		Player player = context.player();
+		String dimension = player.level().dimension().location().toString();
+
+		// dont trust the client's pos: it must be a capitol block this player just placed
+		if (!PendingCapitolBlock.matches(player.getUUID(), request.pos(), dimension)
+			|| !player.level().getBlockState(request.pos()).is(CapitolBlocks.CAPITOL_BLOCK.get())
+			|| !player.blockPosition().closerThan(request.pos(), 8.0)) {
+			player.displayClientMessage(Component.translatable("commands.capitol.capitol_block.invalid_naming").withStyle(ChatFormatting.RED), false);
+			return;
+		}
 
 		Team team = database.getPlayerTeam(player);
 		if (team == null || !team.getId().equals(request.teamId())) {
 			// left the team between placing and naming: drop the block
 			removeUnregisteredBlock(player, request.pos());
+			PendingCapitolBlock.clear(player.getUUID());
 			player.displayClientMessage(Component.literal("You are no longer in that team, block removed").withStyle(ChatFormatting.RED), false);
 			return;
 		}
@@ -414,9 +513,9 @@ public class ServerPayloadHandler {
 			return;
 		}
 
-		String dimension = player.level().dimension().location().toString();
 		if (database.getCapitolBlock(request.pos(), dimension) != null) {
 			// already registered (double confirm or whatever), just show the book
+			PendingCapitolBlock.clear(player.getUUID());
 			reopenBook(player, request.pos(), dimension);
 			return;
 		}
@@ -467,6 +566,7 @@ public class ServerPayloadHandler {
 				Component.literal("Capitol Block '" + name + "' placed! This block is now a Village, controlling " + transferred.size() + " claimed chunk(s).")
 					.withStyle(ChatFormatting.GREEN), false);
 		}
+		PendingCapitolBlock.clear(player.getUUID());
 	}
 
 	// the player closed the naming screen without confirming: remove the block + refund it
@@ -478,9 +578,17 @@ public class ServerPayloadHandler {
 		if (team == null || !team.getId().equals(request.teamId())) return;
 
 		String dimension = player.level().dimension().location().toString();
-		if (database.getCapitolBlock(request.pos(), dimension) != null) return;
+		// only act on the block this player actually placed and is still naming
+		if (!PendingCapitolBlock.matches(player.getUUID(), request.pos(), dimension)) return;
+
+		if (!player.level().getBlockState(request.pos()).is(CapitolBlocks.CAPITOL_BLOCK.get())
+			|| database.getCapitolBlock(request.pos(), dimension) != null) {
+			PendingCapitolBlock.clear(player.getUUID());
+			return;
+		}
 
 		removeUnregisteredBlock(player, request.pos());
+		PendingCapitolBlock.clear(player.getUUID());
 	}
 
 	public static void handleSetCapitolBlockMayor(final C2SSetCapitolBlockMayor request, final IPayloadContext context) {
@@ -507,8 +615,8 @@ public class ServerPayloadHandler {
 			player.displayClientMessage(Component.literal("The Capital's mayor is always the team leader").withStyle(ChatFormatting.RED), false);
 			return;
 		}
-		if (!Permission.MANAGE_CAPITOL_BLOCKS.hasPermission(database.getPlayerPermission(player, team))) {
-			player.displayClientMessage(Component.literal("You do not have permission to assign mayors").withStyle(ChatFormatting.RED), false);
+		if (!Permission.ASSIGN_MAYORS.hasPermission(database.getPlayerPermission(player, team))) {
+			player.displayClientMessage(Component.translatable("commands.capitol.capitol_block.no_assign_mayors").withStyle(ChatFormatting.RED), false);
 			return;
 		}
 
@@ -520,6 +628,11 @@ public class ServerPayloadHandler {
 		}
 
 		database.setCapitolBlockMayor(data.id(), request.mayorUuid());
+		if (request.mayorUuid() != null) {
+			MailManager.sendSystemMail(request.mayorUuid(),
+				Component.translatable("commands.capitol.mail.system.mayor.subject").getString(),
+				Component.translatable("commands.capitol.mail.system.mayor.body", blockName(data)).getString());
+		}
 		player.displayClientMessage(Component.literal("Mayor assigned").withStyle(ChatFormatting.GREEN), false);
 
 		// reopen the book so the new mayor shows
@@ -689,6 +802,558 @@ public class ServerPayloadHandler {
 	public static void broadcastWars() {
 		PacketDistributor.sendToAllPlayers(new S2CSyncWars(DatabaseManager.database.getAllWars()));
 	}
+	
+
+	public static void handleCreateRole(final C2SCreateRole request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		RoleManager.Check result = RoleManager.createRole(player, team, request.name(), request.color(), request.permissions());
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleEditRole(final C2SEditRole request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		TeamRole role = DatabaseManager.database.getRole(team, request.roleId());
+		RoleManager.Check result = RoleManager.updateRole(player, team, role,
+			request.hasName() ? request.name() : null,
+			request.hasColor() ? request.color() : null,
+			null,
+			request.hasFlags() ? request.flags() : null);
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleSetRolePermissions(final C2SSetRolePermissions request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		TeamRole role = DatabaseManager.database.getRole(team, request.roleId());
+		RoleManager.Check result = RoleManager.setRolePermissions(player, team, role, request.permissions());
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleDeleteRole(final C2SDeleteRole request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		TeamRole role = DatabaseManager.database.getRole(team, request.roleId());
+		RoleManager.Check result = RoleManager.deleteRole(player, team, role);
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleMoveRole(final C2SMoveRole request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		TeamRole role = DatabaseManager.database.getRole(team, request.roleId());
+		RoleManager.Check result = RoleManager.moveRole(player, team, role, request.delta());
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleAssignRole(final C2SAssignRole request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		TeamRole role = DatabaseManager.database.getRole(team, request.roleId());
+		RoleManager.Check result = request.add()
+			? RoleManager.assignRole(player, team, role, request.target())
+			: RoleManager.unassignRole(player, team, role, request.target());
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleKickMember(final C2SKickMember request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		RoleManager.Check result = RoleManager.kick(player, team, request.target());
+		if (result.ok()) {
+			InviteHandler.clearInvites(request.target());
+			ServerPlayer online = player.getServer() == null ? null : player.getServer().getPlayerList().getPlayer(request.target());
+			if (online != null) {
+				online.sendSystemMessage(Component.translatable("commands.capitol.team.kick.notify",
+					Component.literal(team.getName()).withStyle(ChatFormatting.GOLD)).withStyle(ChatFormatting.RED));
+			}
+		}
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	// leadership / disband from the Manager GUI
+
+	public static void handleTransferLeadership(final C2STransferLeadership request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		RoleManager.Check result = TeamLifecycleManager.transferLeadership(player, team, request.target());
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleLeaveTeam(final C2SLeaveTeam request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		RoleManager.Check result = TeamLifecycleManager.leaveTeam(player, team,
+			request.hasLeader() ? request.newLeader() : null);
+		sendAction(player, result);
+	}
+
+	public static void handleRequestDisband(final C2SRequestDisband request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		RoleManager.Check allowed = TeamLifecycleManager.canStartDisband(player, team);
+		if (!allowed.ok()) {
+			sendAction(player, allowed);
+			return;
+		}
+
+		if (TeamLifecycleManager.hasApprovers(team, player.getUUID())) {
+			TeamLifecycleManager.startDisbandRequest(player, team);
+			sendAction(player, RoleManager.Check.allow());
+			TeamDirectoryManager.broadcast(team);
+			return;
+		}
+
+		// no approvers: the GUI must confirm by typing the team name
+		if (!request.confirmName().equals(team.getName())) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.team.disband.needs_confirm"));
+			return;
+		}
+		TeamLifecycleManager.finalizeDisband(team);
+		sendAction(player, RoleManager.Check.allow());
+	}
+
+	public static void handleRespondDisband(final C2SRespondDisband request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		RoleManager.Check result = TeamLifecycleManager.respondDisband(player, team, request.approve());
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleCancelDisband(final C2SCancelDisband request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		RoleManager.Check result = TeamLifecycleManager.cancelDisband(player, team);
+		sendAction(player, result);
+		if (result.ok()) TeamDirectoryManager.broadcast(team);
+	}
+
+	// --- mail ---
+
+	public static void handleSendMail(final C2SSendMail request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+
+		MailTargetKind kind = MailTargetKind.fromName(request.targetKind());
+		UUID externalTeamId = null;
+		if (kind == MailTargetKind.EXTERNAL) {
+			Team targetTeam = DatabaseManager.database.getTeamByName(request.externalTeamName());
+			if (targetTeam == null) {
+				sendAction(player, RoleManager.Check.deny("commands.capitol.mail.external_not_found"));
+				return;
+			}
+			externalTeamId = targetTeam.getId();
+		}
+
+		MailManager.Target target = new MailManager.Target(
+			new HashSet<>(request.recipients()),
+			new HashSet<>(request.roleIds()),
+			kind == MailTargetKind.WHOLE_TEAM,
+			externalTeamId);
+		sendAction(player, MailManager.send(player, team, target, request.subject(), request.body()));
+	}
+
+	public static void handleRequestInbox(final C2SRequestInbox request, final IPayloadContext context) {
+		Player player = context.player();
+		if (!RequestThrottle.allow(player.getUUID())) return;
+		PacketDistributor.sendToPlayer((ServerPlayer) player, MailManager.buildPage(player, request.box(), request.page()));
+	}
+
+	public static void handleOpenMail(final C2SOpenMail request, final IPayloadContext context) {
+		Player player = context.player();
+		S2CMailBody body = MailManager.open(player, request.id());
+		if (body == null) return;
+		PacketDistributor.sendToPlayer((ServerPlayer) player, body);
+		pushUnread(player);
+	}
+
+	public static void handleMailAction(final C2SMailAction request, final IPayloadContext context) {
+		Player player = context.player();
+		MailManager.applyAction(player, request.id(), request.action());
+		pushUnread(player);
+	}
+
+	private static void pushUnread(Player player) {
+		PacketDistributor.sendToPlayer((ServerPlayer) player,
+			new S2CMailUnread(DatabaseManager.database.countUnreadMail(player.getUUID())));
+	}
+
+	//sub-claim ownership / directory
+
+	public static void handleTransferSubClaim(final C2STransferSubClaim request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		sendAction(player, SubClaimManager.transfer(player, team, subClaim, request.newOwner()));
+	}
+
+	public static void handleDeleteSubClaim(final C2SDeleteSubClaim request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		sendAction(player, SubClaimManager.delete(player, team, subClaim));
+	}
+
+	public static void handleRenameSubClaim(final C2SRenameSubClaim request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		sendAction(player, SubClaimManager.rename(player, team, subClaim, request.name()));
+	}
+
+	public static void handleSetSubClaimPermissions(final C2SSetSubClaimPermissions request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		RoleManager.Check check = SubClaimManager.setPermissions(player, team, subClaim, request.permissions());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
+	}
+
+	public static void handleSetSubClaimProtections(final C2SSetSubClaimProtections request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		RoleManager.Check check = SubClaimManager.setProtections(player, team, subClaim, request.protections());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
+	}
+
+	//sub-claim detail: the shared bits plus every per-player override
+
+	// Sends player a sub-claim's permission state; done on request and after every change.
+	private static void pushSubClaimDetail(Player player, @Nullable SubClaim subClaim) {
+		if (subClaim == null) return;
+		PacketDistributor.sendToPlayer((ServerPlayer) player, SubClaimManager.detail(subClaim));
+	}
+
+	public static void handleRequestSubClaimDetail(final C2SRequestSubClaimDetail request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		// the panel only opens on a row the viewer was already sent, but a forged id must not read across teams
+		// either, and must not read a sub-claim the viewer has no business seeing the details of
+		if (!SubClaimManager.canViewDetail(player, team, subClaim)) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subclaim.not_found"));
+			return;
+		}
+		pushSubClaimDetail(player, subClaim);
+	}
+
+	public static void handleSetSubClaimPlayerPermission(final C2SSetSubClaimPlayerPermission request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		RoleManager.Check check = SubClaimManager.setPlayerPermission(player, team, subClaim, request.player(), request.permissions());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
+	}
+
+	public static void handleAddSubClaimPlayer(final C2SAddSubClaimPlayer request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		RoleManager.Check check = SubClaimManager.addPlayer(player, team, subClaim, request.username());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
+	}
+
+	public static void handleRemoveSubClaimPlayer(final C2SRemoveSubClaimPlayer request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		SubClaim subClaim = DatabaseManager.database.getSubClaim(request.id());
+		RoleManager.Check check = SubClaimManager.removePlayer(player, team, subClaim, request.player());
+		sendAction(player, check);
+		if (check.ok()) pushSubClaimDetail(player, subClaim);
+	}
+
+	public static void handleRequestSubClaims(final C2SRequestSubClaims request, final IPayloadContext context) {
+		Player player = context.player();
+		if (!RequestThrottle.allow(player.getUUID())) return;
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		UUID ownerFilter = parseUuid(request.ownerFilter());
+		List<SubClaimSummary> rows = SubClaimManager.buildPage(player, team, request.page(), request.all(), ownerFilter, request.query());
+		int total = SubClaimManager.count(player, team, request.all(), ownerFilter, request.query());
+		PacketDistributor.sendToPlayer((ServerPlayer) player,
+			new S2CSubClaimsPage(Math.max(0, request.page()), total, request.all(), rows));
+	}
+
+	//team/member directory: one read-only snapshot per team, for the team screens
+
+	public static void handleRequestTeamDirectory(final C2SRequestTeamDirectory request, final IPayloadContext context) {
+		if (!RequestThrottle.allow(context.player().getUUID())) return;
+		TeamDirectoryManager.send(context.player().getUUID());
+	}
+
+	// Adds a custom sub-tab to the viewer's team after re-checking the name, colour and cap.
+	public static void handleCreateSubTab(final C2SCreateSubTab request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		String name = request.name() == null ? "" : request.name().trim();
+		if (name.isEmpty() || name.length() > TeamSubTab.MAX_NAME) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.invalid_name"));
+			return;
+		}
+		if (request.colour() < 0 || request.colour() >= TeamSubTab.COLOURS) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.invalid_colour"));
+			return;
+		}
+		List<TeamSubTab> existing = DatabaseManager.database.getTeamSubTabs(team, player.getUUID());
+		if (existing.size() >= TeamSubTab.MAX_PER_PLAYER) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.limit"));
+			return;
+		}
+		for (TeamSubTab tab : existing) {
+			if (tab.name().equalsIgnoreCase(name)) {
+				sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.duplicate"));
+				return;
+			}
+		}
+		if (DatabaseManager.database.createTeamSubTab(team, player.getUUID(), name, request.colour()) == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.limit"));
+			return;
+		}
+		sendAction(player, RoleManager.Check.allow());
+		TeamDirectoryManager.broadcast(team);
+	}
+
+	// Renames (and recolours) one of the viewer's custom sub-tabs, after the same checks as create.
+	public static void handleRenameSubTab(final C2SRenameSubTab request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		String name = request.name() == null ? "" : request.name().trim();
+		if (name.isEmpty() || name.length() > TeamSubTab.MAX_NAME) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.invalid_name"));
+			return;
+		}
+		if (request.colour() < 0 || request.colour() >= TeamSubTab.COLOURS) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.invalid_colour"));
+			return;
+		}
+		if (DatabaseManager.database.renameTeamSubTab(team, player.getUUID(), request.id(), name, request.colour()) == null) {
+			// either the tab is gone or another one already holds the name
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.rename_failed"));
+			return;
+		}
+		sendAction(player, RoleManager.Check.allow());
+		TeamDirectoryManager.broadcast(team);
+	}
+
+	// Deletes one of the viewer's custom sub-tabs.
+	public static void handleDeleteSubTab(final C2SDeleteSubTab request, final IPayloadContext context) {
+		Player player = context.player();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		if (!DatabaseManager.database.deleteTeamSubTab(team, player.getUUID(), request.id())) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.subtab.not_found"));
+			return;
+		}
+		sendAction(player, RoleManager.Check.allow());
+		TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleRevokeInvite(final C2SRevokeInvite request, final IPayloadContext context) {
+		Player player = context.player();
+		CapitolDatabase database = DatabaseManager.database;
+		Team team = database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		if (!Permission.INVITE_MEMBERS.hasPermission(database.getPlayerPermission(player, team))) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.team.invite.no_permission"));
+			return;
+		}
+		InviteHandler.removeInvite(request.target(), team);
+		sendAction(player, RoleManager.Check.allow());
+		TeamDirectoryManager.broadcast(team);
+	}
+
+	public static void handleEditTeam(final C2SEditTeam request, final IPayloadContext context) {
+		Player player = context.player();
+		CapitolDatabase database = DatabaseManager.database;
+		Team team = database.getPlayerTeam(player);
+		if (team == null) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.not_in_team_error"));
+			return;
+		}
+		if (!Permission.MANAGE_TEAM.hasPermission(database.getPlayerPermission(player, team))) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.team.edit.no_permission"));
+			return;
+		}
+
+		String name = request.name() == null ? "" : request.name().trim();
+		if (!Team.isValidName(name)) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.team.create.invalid_name"));
+			return;
+		}
+		if (!name.equalsIgnoreCase(team.getName()) && database.teamNameExists(name)) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.team.create.name_exists"));
+			return;
+		}
+		String tag = request.tag() == null ? "" : request.tag().trim();
+		if (!Team.isValidTag(tag)) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.team.create.invalid_tag"));
+			return;
+		}
+		String description = request.description() == null ? "" : request.description().trim();
+		if (description.length() > 128) {
+			sendAction(player, RoleManager.Check.deny("commands.capitol.team.edit.description_long"));
+			return;
+		}
+
+		// colour arrives as plain RGB; store it opaque to make it match
+		database.updateTeam(team, name, tag, 0xFF000000 | (request.color() & 0xFFFFFF), description);
+		sendAction(player, RoleManager.Check.allow());
+	}
+
+	// per-player Manager GUI: opened by /capitol menu and the open-menu keybind
+
+	public static void handleOpenManagerGui(final C2SOpenManagerGui request, final IPayloadContext context) {
+		Player player = context.player();
+		if (!RequestThrottle.allow(player.getUUID())) return;
+		PacketDistributor.sendToPlayer((ServerPlayer) player, managerGuiFor(player));
+	}
+
+	// The Manager GUI's whole opening snapshot
+	public static S2COpenManagerGui managerGuiFor(Player player) {
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		long permissions = team == null ? 0L : DatabaseManager.database.getPlayerPermission(player, team);
+		return new S2COpenManagerGui(team, permissions,
+			CapitolConfig.MAIL_ENABLED.get(), CapitolConfig.MAIL_ALLOW_EXTERNAL.get(),
+			CapitolConfig.MAIL_SUBJECT_MAX.get(), CapitolConfig.MAIL_BODY_MAX.get());
+	}
+
+	@Nullable
+	private static UUID parseUuid(String raw) {
+		if (raw == null || raw.isBlank()) return null;
+		try {
+			return UUID.fromString(raw);
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	// the GUI shows failures as a toast; successes are silent
+	private static void sendAction(Player player, RoleManager.Check result) {
+		List<String> args = new ArrayList<>();
+		for (Object arg : result.args()) args.add(String.valueOf(arg));
+		PacketDistributor.sendToPlayer((ServerPlayer) player, new S2CActionResult(result.ok(), result.langKey(), args));
+	}
+
 
 	// builds the book-open packet with everything the book page needs
 	public static S2COpenCapitolScreen openCapitolScreenFor(Team team, CapitolBlockData data, Player player) {
@@ -699,12 +1364,16 @@ public class ServerPayloadHandler {
 			&& data.tier().upgraded() != null
 			&& Permission.MANAGE_CAPITOL_BLOCKS.hasPermission(perms);
 		boolean canAssignMayor = !data.capital()
-			&& Permission.MANAGE_CAPITOL_BLOCKS.hasPermission(perms);
+			&& Permission.ASSIGN_MAYORS.hasPermission(perms);
 
 		List<CapitolMember> members = new ArrayList<>();
 		for (TeamMember member : database.getTeamMembers(team)) {
 			members.add(new CapitolMember(member.playerUUID(), playerName(player, member.playerUUID())));
 		}
+
+		int claimsUsed = database.countChunksForCapitolBlock(data.id(), data.dimension());
+		int claimsMax = data.tier() == null ? 0 : data.tier().maxClaims();
+		boolean isMayor = player.getUUID().equals(data.mayorUuid());
 
 		return new S2COpenCapitolScreen(
 			team,
@@ -716,7 +1385,10 @@ public class ServerPayloadHandler {
 			data.mayorUuid() == null ? null : playerName(player, data.mayorUuid()),
 			members,
 			canAssignMayor,
-			perms
+			perms,
+			claimsUsed,
+			claimsMax,
+			isMayor
 		);
 	}
 

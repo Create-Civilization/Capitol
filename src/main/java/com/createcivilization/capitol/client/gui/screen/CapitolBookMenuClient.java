@@ -4,7 +4,7 @@ import com.createcivilization.capitol.client.screen.CapitolBlockNamingScreen;
 import com.createcivilization.capitol.common.CapitolClientHooks;
 import net.minecraft.client.Minecraft;
 
-// Swaps in the real capitol book opener. Only ever loaded on the client.
+// Swaps in the real capitol-block book opener
 public final class CapitolBookMenuClient {
 
 	public static void register() {

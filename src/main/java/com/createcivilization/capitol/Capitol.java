@@ -4,6 +4,7 @@ import com.createcivilization.capitol.common.CapitolCreativeTab;
 import com.createcivilization.capitol.common.block.CapitolBlocks;
 import com.createcivilization.capitol.common.config.CapitolConfig;
 import com.createcivilization.capitol.common.data.ClaimedChunk;
+import com.createcivilization.capitol.common.data.MailLimits;
 import com.createcivilization.capitol.common.item.CapitolItems;
 import com.createcivilization.capitol.common.managers.DatabaseManager;
 import com.createcivilization.capitol.common.managers.ProtectionManager;
@@ -27,6 +28,7 @@ import net.neoforged.fml.loading.FMLEnvironment;
 
 import net.neoforged.api.distmarker.Dist;
 import com.createcivilization.capitol.client.gui.screen.CapitolBookMenuClient;
+import com.createcivilization.capitol.client.gui.screen.ManagerGuiClient;
 import com.createcivilization.capitol.client.renderer.BorderRenderer;
 import com.createcivilization.capitol.client.renderer.BorderWallRenderer;
 import com.createcivilization.capitol.client.renderer.SubClaimBorderRenderer;
@@ -65,6 +67,7 @@ public class Capitol {
 			NeoForge.EVENT_BUS.register(BorderWallRenderer.class);
 			NeoForge.EVENT_BUS.register(SubClaimBorderRenderer.class);
 			CapitolBookMenuClient.register();
+			ManagerGuiClient.register();
 		}
 
 		CapitolCommands.init(NeoForge.EVENT_BUS);
@@ -81,6 +84,12 @@ public class Capitol {
 	}
 
 	private void onServerStarted(ServerStartedEvent event) {
+		// purge old mail once per start; counts rebuild lazily
+		long cutoff = System.currentTimeMillis() - CapitolConfig.MAIL_RETENTION_DAYS.get() * 24L * 60L * 60L * 1000L;
+		DatabaseManager.database.purgeMailOlderThan(cutoff);
+		// inboxes are bounded by the boxes the Manager GUI shows, old worlds included
+		DatabaseManager.database.trimAllInboxes(MailLimits.INBOX_CAPACITY);
+
 		if (!CapitolConfig.FORCELOAD_ENABLED.get()) return;
 
 		List<ClaimedChunk> forceloaded = DatabaseManager.database.getAllForceloadedChunks();

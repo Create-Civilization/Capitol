@@ -16,6 +16,34 @@ public class CapitolConfig {
 	public static final ModConfigSpec.BooleanValue SUBLEVEL_CLAIM_OVERLAP;
 	public static final ModConfigSpec.DoubleValue AUTO_CLAIM_COOLDOWN;
 
+	// Teams
+	public static final ModConfigSpec.IntValue MAX_TEAM_MEMBERS;
+	public static final ModConfigSpec.IntValue INVITE_EXPIRY_SECONDS;
+
+	// Roles
+	public static final ModConfigSpec.IntValue MAX_ROLES_PER_TEAM;
+	public static final ModConfigSpec.IntValue MAX_EXTRA_ROLES_PER_MEMBER;
+
+	// Sub-claims
+	public static final ModConfigSpec.IntValue MAX_SUB_CLAIMS_PER_PLAYER;
+
+	// Mayors
+	public static final ModConfigSpec.BooleanValue ENFORCE_CAPITOL_TIER_CLAIM_LIMITS;
+
+	// Disband
+	public static final ModConfigSpec.IntValue DISBAND_APPROVAL_HOURS;
+	public static final ModConfigSpec.IntValue DISBAND_PROTECTION_LOCK_HOURS;
+
+	// Mail
+	public static final ModConfigSpec.BooleanValue MAIL_ENABLED;
+	public static final ModConfigSpec.BooleanValue MAIL_ALLOW_EXTERNAL;
+	public static final ModConfigSpec.IntValue MAIL_SUBJECT_MAX;
+	public static final ModConfigSpec.IntValue MAIL_BODY_MAX;
+	public static final ModConfigSpec.IntValue MAIL_MAX_RECIPIENTS;
+	public static final ModConfigSpec.IntValue MAIL_RETENTION_DAYS;
+	public static final ModConfigSpec.IntValue MAIL_SEND_COOLDOWN_SECONDS;
+	public static final ModConfigSpec.IntValue MAIL_EXTERNAL_COOLDOWN_SECONDS;
+
 	// Capitol block tiers
 	public static final ModConfigSpec.IntValue CAPITOL_VILLAGE_MAX_CLAIMS;
 	public static final ModConfigSpec.IntValue CAPITOL_TOWN_MAX_CLAIMS;
@@ -102,8 +130,70 @@ public class CapitolConfig {
 
 		builder.pop();
 
-		builder.comment(
-			"Capitol block tiers (Village -> Town -> City).",
+		builder.comment("Team settings.").push("teams");
+
+		MAX_TEAM_MEMBERS = builder
+			.comment("Maximum members a team can have. 0 = unlimited.")
+			.defineInRange("maxMembers", 50, 0, Integer.MAX_VALUE);
+
+		INVITE_EXPIRY_SECONDS = builder
+			.comment("How long a team invite stays valid, in seconds.")
+			.defineInRange("inviteExpirySeconds", 120, 1, Integer.MAX_VALUE);
+
+		builder.pop();
+
+		builder.comment("Role management caps.").push("roles");
+
+		MAX_ROLES_PER_TEAM = builder
+			.comment("Maximum roles a team can have, including system roles. 0 = unlimited.")
+			.defineInRange("maxRolesPerTeam", 20, 0, Integer.MAX_VALUE);
+
+		MAX_EXTRA_ROLES_PER_MEMBER = builder
+			.comment("Maximum extra roles a member can hold on top of their base role. 0 = unlimited.")
+			.defineInRange("maxExtraRolesPerMember", 5, 0, Integer.MAX_VALUE);
+
+		builder.pop();
+
+		builder.comment("Sub-claim limits.").push("subclaims");
+
+		MAX_SUB_CLAIMS_PER_PLAYER = builder
+			.comment("Maximum sub-claims a player can own. 0 = unlimited.")
+			.defineInRange("maxSubClaimsPerPlayer", 0, 0, Integer.MAX_VALUE);
+
+		builder.pop();
+
+		builder.comment("Mayor settings.").push("mayors");
+
+		ENFORCE_CAPITOL_TIER_CLAIM_LIMITS = builder
+			.comment("Cap the chunks a capitol block controls at its tier's maxClaims.")
+			.define("enforceCapitolTierClaimLimits", false);
+
+		builder.pop();		builder.comment("Disband approval flow.").push("disband");
+
+		DISBAND_APPROVAL_HOURS = builder
+			.comment("How long a pending disband request stays valid, in hours.")
+			.defineInRange("approvalHours", 48, 1, Integer.MAX_VALUE);
+
+		DISBAND_PROTECTION_LOCK_HOURS = builder
+			.comment("After the approver set changes, how long before a new disband can start, in hours.")
+			.defineInRange("protectionLockHours", 24, 0, Integer.MAX_VALUE);
+
+		builder.pop();
+
+		builder.comment("In-team mail and its limits.").push("mail");
+
+		MAIL_ENABLED = builder.comment("Whether mail is enabled at all.").define("enabled", true);
+		MAIL_ALLOW_EXTERNAL = builder.comment("Whether teams can mail other teams.").define("allowExternal", true);
+		MAIL_SUBJECT_MAX = builder.comment("Max subject length.").defineInRange("subjectMax", 48, 1, 512);
+		MAIL_BODY_MAX = builder.comment("Max body length.").defineInRange("bodyMax", 512, 1, 8192);
+		MAIL_MAX_RECIPIENTS = builder.comment("Max recipients per message.").defineInRange("maxRecipients", 50, 1, 1000);
+		MAIL_RETENTION_DAYS = builder.comment("How many days mail is kept before it is purged.").defineInRange("retentionDays", 30, 1, Integer.MAX_VALUE);
+		MAIL_SEND_COOLDOWN_SECONDS = builder.comment("Seconds between sends.").defineInRange("sendCooldownSeconds", 5, 0, Integer.MAX_VALUE);
+		MAIL_EXTERNAL_COOLDOWN_SECONDS = builder.comment("Seconds between external sends.").defineInRange("externalCooldownSeconds", 60, 0, Integer.MAX_VALUE);
+
+		builder.pop();
+
+		builder.comment("Capitol block tiers (Village -> Town -> City).",
 			"Max claims + upkeep per tier. Not enforced yet - per-block claims/upkeep payment are future work."
 		).push("capitolBlockTiers");
 

@@ -7,6 +7,7 @@ For simple tasks you can implement them here in a list:
 - [ ] [Claim Protection](claim_protection.md)
 - [ ] [Permission Manager](permission_manager.md)
 - [x] Sub-Claim Bugs (PR #24)
+- [ ] Add FTB Teams compat
 
 If your task is larger than a quick patch, a simple, easy to explain task, make a new file (preferably linked here), again, all tasks created should stem
 from a main task and should help complete them, if your task only polishes a main task, put it in [backlog](../backlog) instead.

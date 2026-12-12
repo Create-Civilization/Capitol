@@ -24,14 +24,19 @@ public class CapitolDatabase extends Database {
 	private final ConcurrentHashMap<UUID, Map<UUID, Long>> playerPermCache = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<UUID, Map<UUID, Optional<Long>>> individualPermCache = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Map<Long, List<SubClaim>>> subClaimChunkCache = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<UUID, Integer> unreadMailCache = new ConcurrentHashMap<>();
+	// capitol blocks each player runs, so mayor checks never hit SQL
+	private final ConcurrentHashMap<UUID, List<CapitolBlockData>> mayorBlocksCache = new ConcurrentHashMap<>();
 
 	public void clearCache() {
 		chunkOwnerCache.clear();
+		mayorBlocksCache.clear();
 		subLevelOwnerCache.clear();
 		teamPermissionsCache.clear();
 		playerPermCache.clear();
 		individualPermCache.clear();
 		subClaimChunkCache.clear();
+		unreadMailCache.clear();
 	}
 
 	/** Clears the per-chunk sub-claim cache; call after any write to the {@code sub_claims} table. */
@@ -69,6 +74,24 @@ public class CapitolDatabase extends Database {
 	}
 
 
+	//Updates a team's editable fields (name, tag, colour, description). validate the values first; this just writes them.
+
+	public void updateTeam(Team team, String name, String tag, int color, String description) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"UPDATE teams SET name = ?, tag = ?, color = ?, description = ? WHERE id = ?")) {
+			ps.setString(1, name);
+			ps.setString(2, tag);
+			ps.setInt(3, color);
+			ps.setString(4, description);
+			ps.setString(5, team.getId().toString());
+			ps.execute();
+			invalidateTeamSnapshots(team.getId());
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while updating team in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
 	public void setTeamPermissions(Team team, long permissions) {
 		try (PreparedStatement ps = getConnection().prepareStatement(
 			"UPDATE teams SET team_permissions = ? WHERE id = ?")) {
@@ -78,48 +101,6 @@ public class CapitolDatabase extends Database {
 			teamPermissionsCache.put(team.getId(), permissions);
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error setting team " + team.getId() + " team permission.", e);
-			throw new RuntimeException(e);
-		}
-	}
-
-	/** Renames a team and drops its stale cached snapshots. */
-	public void updateTeamName(Team team, String newName) {
-		updateTeamColumn(team, "name", newName);
-	}
-
-	/** Changes a team's tag and drops its stale cached snapshots. */
-	public void updateTeamTag(Team team, String newTag) {
-		updateTeamColumn(team, "tag", newTag);
-	}
-
-	/** Sets a team's description and drops its stale cached snapshots. */
-	public void updateTeamDescription(Team team, String newDescription) {
-		updateTeamColumn(team, "description", newDescription);
-	}
-
-	/** Sets a team's ARGB color and drops its stale cached snapshots. */
-	public void updateTeamColor(Team team, int argb) {
-		try (PreparedStatement ps = getConnection().prepareStatement(
-			"UPDATE teams SET color = ? WHERE id = ?")) {
-			ps.setInt(1, argb);
-			ps.setString(2, team.getId().toString());
-			ps.execute();
-			invalidateTeamSnapshots(team.getId());
-		} catch (SQLException e) {
-			Capitol.LOGGER.error("Error updating team " + team.getId() + " color.", e);
-			throw new RuntimeException(e);
-		}
-	}
-
-	private void updateTeamColumn(Team team, String column, String value) {
-		try (PreparedStatement ps = getConnection().prepareStatement(
-			"UPDATE teams SET " + column + " = ? WHERE id = ?")) {
-			ps.setString(1, value);
-			ps.setString(2, team.getId().toString());
-			ps.execute();
-			invalidateTeamSnapshots(team.getId());
-		} catch (SQLException e) {
-			Capitol.LOGGER.error("Error updating team " + team.getId() + " " + column + ".", e);
 			throw new RuntimeException(e);
 		}
 	}
@@ -170,6 +151,31 @@ public class CapitolDatabase extends Database {
 		}
 	}
 
+	// Retrieves a role scoped to a team, or null if it belongs to another team.
+
+	@Nullable
+	public TeamRole getRole(Team team, int roleId) {
+		TeamRole role = getRole(roleId);
+		return role != null && role.teamId().equals(team.getId()) ? role : null;
+	}
+
+
+	// Case-insensitive name check within a team, since role names must be unique per team.
+
+	public boolean roleNameExists(Team team, String name) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT 1 FROM team_roles WHERE team_id = ? AND name = ? COLLATE NOCASE")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, name);
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next();
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while checking role name existence in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
 	/**
 	 * Retrieves a role by team and role name.
 	 *
@@ -188,7 +194,8 @@ public class CapitolDatabase extends Database {
 					// owner role always keeps the full current permission set; fix a stale snapshot
 					if (role.isOwner() && role.permissions() != TeamRole.ownerPermissions()) {
 						updateRolePermissions(team, roleName, TeamRole.ownerPermissions());
-						return new TeamRole(role.id(), role.teamId(), role.name(), TeamRole.ownerPermissions());
+						return new TeamRole(role.id(), role.teamId(), role.name(), TeamRole.ownerPermissions(),
+							role.color(), role.position(), role.systemKey(), role.flags());
 					}
 					return role;
 				}
@@ -208,7 +215,7 @@ public class CapitolDatabase extends Database {
 	 */
 	public List<TeamRole> getTeamRoles(Team team) {
 		try (PreparedStatement ps = getConnection().prepareStatement(
-			"SELECT * FROM team_roles WHERE team_id = ?")) {
+			"SELECT * FROM team_roles WHERE team_id = ? ORDER BY position DESC, id ASC")) {
 			ps.setString(1, team.getId().toString());
 			try (ResultSet rs = ps.executeQuery()) {
 				List<TeamRole> roles = new ArrayList<>();
@@ -384,9 +391,12 @@ public class CapitolDatabase extends Database {
 			throw new RuntimeException(e);
 		}
 
-		addRole(team, TeamRole.OWNER_ROLE_NAME, TeamRole.ownerPermissions());
-		addRole(team, TeamRole.MEMBER_ROLE_NAME, TeamRole.memberPermissions());
-		addRole(team, TeamRole.DEFAULT_ROLE_NAME, TeamRole.defaultPermissions());
+		// system roles are seeded with their hierarchy position and system key
+		createRole(team, TeamRole.OWNER_ROLE_NAME, 0xFFFFFF, TeamRole.ownerPermissions(), 1000000, TeamRole.OWNER_SYSTEM_KEY);
+		createRole(team, TeamRole.MEMBER_ROLE_NAME, 0xFFFFFF, TeamRole.memberPermissions(), 1, TeamRole.MEMBER_SYSTEM_KEY);
+		createRole(team, TeamRole.DEFAULT_ROLE_NAME, 0xFFFFFF, TeamRole.defaultPermissions(), 0, TeamRole.DEFAULT_SYSTEM_KEY);
+		// seeded empty and edited per team
+		createRole(team, TeamRole.MAYOR_ROLE_NAME, 0xFFFFFF, 0, 0, TeamRole.MAYOR_SYSTEM_KEY);
 	}
 
 	/**
@@ -520,8 +530,7 @@ public class CapitolDatabase extends Database {
 			ps.setString(2, player.getUUID().toString());
 			ps.setInt(3, role.id());
 			ps.execute();
-			playerPermCache.computeIfAbsent(team.getId(), k -> new HashMap<>())
-				.put(player.getUUID(), role.permissions());
+			invalidatePlayer(team, player.getUUID());
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while adding player to team in database.", e);
 			throw new RuntimeException(e);
@@ -558,7 +567,27 @@ public class CapitolDatabase extends Database {
 			Capitol.LOGGER.error("Error while removing player from team in database.", e);
 			throw new RuntimeException(e);
 		}
+		// otherwise a rejoin would silently keep their old individual overrides
+		removeIndividualPermissions(playerUUID, team);
 		transferSubClaimsOnLeave(playerUUID, team);
+		resetMayoralBlocks(team, playerUUID);
+	}
+
+	// a leaving/kicked mayor's blocks fall back to the team leader
+	private void resetMayoralBlocks(Team team, UUID playerUUID) {
+		UUID leaderId = getTeamLeader(team);
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"UPDATE capitol_blocks SET mayor_uuid = ? WHERE team_id = ? AND mayor_uuid = ?")) {
+			if (leaderId == null) ps.setNull(1, java.sql.Types.VARCHAR);
+			else ps.setString(1, leaderId.toString());
+			ps.setString(2, team.getId().toString());
+			ps.setString(3, playerUUID.toString());
+			ps.executeUpdate();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while resetting mayoral capitol blocks in database.", e);
+			throw new RuntimeException(e);
+		}
+		mayorBlocksCache.clear();
 	}
 
 	/**
@@ -569,27 +598,8 @@ public class CapitolDatabase extends Database {
 	 * until the name is free. Runs after the player is removed from {@code team_members}.
 	 */
 	private void transferSubClaimsOnLeave(UUID departingPlayer, Team team) {
-		UUID leaderId = null;
-		for (TeamMember member : getTeamMembers(team)) {
-			if (TeamRole.OWNER_ROLE_NAME.equals(member.roleName())) {
-				leaderId = member.playerUUID();
-				break;
-			}
-		}
-		if (leaderId == null) {
-			try (PreparedStatement ps = getConnection().prepareStatement(
-				"DELETE FROM sub_claims WHERE owner_uuid = ? AND team_id = ?")) {
-				ps.setString(1, departingPlayer.toString());
-				ps.setString(2, team.getId().toString());
-				ps.execute();
-			} catch (SQLException e) {
-				Capitol.LOGGER.error("Error while deleting orphaned sub-claims on leave.", e);
-				throw new RuntimeException(e);
-			}
-			clearSubClaimCache();
-			return;
-		}
-		if (leaderId.equals(departingPlayer)) return;
+		UUID leaderId = getTeamLeader(team);
+		if (leaderId == null || leaderId.equals(departingPlayer)) return;
 
 		// names the leader already owns, plus names assigned during this transfer
 		Set<String> takenNames = new HashSet<>();
@@ -599,25 +609,45 @@ public class CapitolDatabase extends Database {
 
 		for (SubClaim subClaim : getSubClaimsOwnedBy(departingPlayer)) {
 			if (!subClaim.teamId().equals(team.getId())) continue;
-			String newName = subClaim.name();
-			if (!takenNames.add(newName)) {
-				// name taken: append (1), (2), ... until one is free
-				int n = 1;
-				do {
-					newName = subClaim.name() + "(" + n + ")";
-					n++;
-				} while (!takenNames.add(newName));
-			}
-			updateSubClaimName(subClaim.id(), newName);
-			try (PreparedStatement ps = getConnection().prepareStatement(
-				"UPDATE sub_claims SET owner_uuid = ? WHERE id = ?")) {
-				ps.setString(1, leaderId.toString());
-				ps.setString(2, subClaim.id().toString());
-				ps.execute();
-			} catch (SQLException e) {
-				Capitol.LOGGER.error("Error while transferring sub-claim to team leader in database.", e);
-				throw new RuntimeException(e);
-			}
+			updateSubClaimName(subClaim.id(), uniqueSubClaimName(subClaim.name(), takenNames));
+			setSubClaimOwner(subClaim.id(), leaderId);
+		}
+	}
+
+	/**
+	 * Transfers a sub-claim to another player, renaming it to 'name' + (n) if the
+	 * new owner already owns one with the same name.
+	 */
+	public void transferSubClaim(UUID subClaimId, UUID newOwnerId) {
+		SubClaim subClaim = getSubClaim(subClaimId);
+		if (subClaim == null) return;
+		Set<String> takenNames = new HashSet<>();
+		for (SubClaim owned : getSubClaimsOwnedBy(newOwnerId)) takenNames.add(owned.name());
+		String newName = uniqueSubClaimName(subClaim.name(), takenNames);
+		if (!newName.equals(subClaim.name())) updateSubClaimName(subClaimId, newName);
+		setSubClaimOwner(subClaimId, newOwnerId);
+	}
+
+	// appends (1), (2), ... until the name is not in takenNames
+	private static String uniqueSubClaimName(String base, Set<String> takenNames) {
+		String name = base;
+		int n = 1;
+		while (!takenNames.add(name)) {
+			name = base + "(" + n + ")";
+			n++;
+		}
+		return name;
+	}
+
+	private void setSubClaimOwner(UUID subClaimId, UUID ownerId) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"UPDATE sub_claims SET owner_uuid = ? WHERE id = ?")) {
+			ps.setString(1, ownerId.toString());
+			ps.setString(2, subClaimId.toString());
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while transferring sub-claim in database.", e);
+			throw new RuntimeException(e);
 		}
 		clearSubClaimCache();
 	}
@@ -659,8 +689,7 @@ public class CapitolDatabase extends Database {
 			ps.setString(2, team.getId().toString());
 			ps.setString(3, playerUUID.toString());
 			ps.execute();
-			playerPermCache.computeIfAbsent(team.getId(), k -> new HashMap<>())
-				.put(playerUUID, newRole.permissions());
+			invalidatePlayer(team, playerUUID);
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while updating player role in database.", e);
 			throw new RuntimeException(e);
@@ -760,36 +789,313 @@ public class CapitolDatabase extends Database {
 	}
 
 	public long getPlayerPermission(UUID playerUUID, Team team) {
+		return getEffectivePermissions(playerUUID, team);
+	}
+
+	//Effective permissions = owner (all) or OR of the base role and every extra role, OR with any individual overrides. Non-members fall back to the team's guest role.
+
+	public long getEffectivePermissions(UUID playerUUID, Team team) {
 		Map<UUID, Long> teamCache = playerPermCache.get(team.getId());
 		if (teamCache != null) {
 			Long cached = teamCache.get(playerUUID);
 			if (cached != null) return cached;
 		}
+		long perms = computeEffectivePermissions(playerUUID, team);
+		playerPermCache.computeIfAbsent(team.getId(), k -> new HashMap<>())
+			.put(playerUUID, perms);
+		return perms;
+	}
+
+	// drops one player's cached effective permissions; role edits clear the whole team instead
+	private void invalidatePlayer(Team team, UUID playerUUID) {
+		Map<UUID, Long> teamCache = playerPermCache.get(team.getId());
+		if (teamCache != null) teamCache.remove(playerUUID);
+	}
+
+	private long computeEffectivePermissions(UUID playerUUID, Team team) {
+		MemberRoles roles = getMemberRoles(playerUUID, team);
+		long perms;
+		if (roles.base() == null) {
+			// not a member: the guest/default role decides what outsiders may do
+			TeamRole guest = getDefaultRole(team);
+			perms = guest != null ? guest.permissions() : 0;
+		} else if (roles.isOwner()) {
+			// owner always gets the full current permission set, so new perms apply to old teams too
+			perms = TeamRole.ownerPermissions();
+		} else {
+			perms = roles.base().permissions();
+			for (TeamRole extra : roles.extra()) perms |= extra.permissions();
+		}
+		Long individual = getIndividualPermissions(playerUUID, team);
+		if (individual != null) perms |= individual;
+		return perms;
+	}
+
+
+	// A player's base role (owner/member) plus their extra custom roles.
+
+	public MemberRoles getMemberRoles(UUID playerUUID, Team team) {
+		TeamRole base = null;
 		try (PreparedStatement ps = getConnection().prepareStatement(
-				"SELECT team_roles.name, team_roles.permissions FROM team_members " +
+				"SELECT team_roles.* FROM team_members " +
 					"JOIN team_roles ON team_roles.id = team_members.role_id " +
 					"WHERE team_members.team_id = ? AND team_members.player_uuid = ?")) {
 			ps.setString(1, team.getId().toString());
 			ps.setString(2, playerUUID.toString());
 			try (ResultSet rs = ps.executeQuery()) {
-				long perms;
-				if (rs.next()) {
-					if (TeamRole.OWNER_ROLE_NAME.equals(rs.getString("name"))) {
-						// owner always gets the full current permission set, so new perms apply to old teams too
-						perms = TeamRole.ownerPermissions();
-					} else {
-						perms = rs.getLong("permissions");
-					}
-				} else {
-					TeamRole role = getRoleByName(team, TeamRole.DEFAULT_ROLE_NAME);
-					perms = role != null ? role.permissions() : 0;
-				}
-				playerPermCache.computeIfAbsent(team.getId(), k -> new HashMap<>())
-					.put(playerUUID, perms);
-				return perms;
+				if (rs.next()) base = TeamRole.fromResultSet(rs);
 			}
 		} catch (SQLException e) {
-			Capitol.LOGGER.error("Error while getting player permissions from database.", e);
+			Capitol.LOGGER.error("Error while getting a member's base role from database.", e);
+			throw new RuntimeException(e);
+		}
+
+		List<TeamRole> extra = new ArrayList<>();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT team_roles.* FROM member_roles " +
+					"JOIN team_roles ON team_roles.id = member_roles.role_id " +
+					"WHERE member_roles.team_id = ? AND member_roles.player_uuid = ? " +
+					"ORDER BY team_roles.position DESC")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, playerUUID.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) extra.add(TeamRole.fromResultSet(rs));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting a member's extra roles from database.", e);
+			throw new RuntimeException(e);
+		}
+
+		return new MemberRoles(playerUUID, base, extra);
+	}
+
+	/**
+	 * Highest hierarchy position the player holds in the team (owner is highest).
+	 * Returns {@link Integer#MIN_VALUE} for non-members so nothing is below them.
+	 */
+	public int getHighestPosition(UUID playerUUID, Team team) {
+		MemberRoles roles = getMemberRoles(playerUUID, team);
+		int highest = Integer.MIN_VALUE;
+		if (roles.base() != null) highest = Math.max(highest, roles.base().position());
+		for (TeamRole extra : roles.extra()) highest = Math.max(highest, extra.position());
+		return highest;
+	}
+
+	public void addMemberRole(UUID playerUUID, Team team, int roleId) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"INSERT OR IGNORE INTO member_roles (team_id, player_uuid, role_id) VALUES (?, ?, ?)")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, playerUUID.toString());
+			ps.setInt(3, roleId);
+			ps.execute();
+			invalidatePlayer(team, playerUUID);
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while adding a role to a member in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void removeMemberRole(UUID playerUUID, Team team, int roleId) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"DELETE FROM member_roles WHERE team_id = ? AND player_uuid = ? AND role_id = ?")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, playerUUID.toString());
+			ps.setInt(3, roleId);
+			ps.execute();
+			invalidatePlayer(team, playerUUID);
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while removing a role from a member in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+
+	// Replaces a player's extra roles in one transaction.
+
+	public void setMemberRoles(UUID playerUUID, Team team, Collection<Integer> roleIds) {
+		inTransaction(() -> {
+			try (PreparedStatement delete = getConnection().prepareStatement(
+					"DELETE FROM member_roles WHERE team_id = ? AND player_uuid = ?")) {
+				delete.setString(1, team.getId().toString());
+				delete.setString(2, playerUUID.toString());
+				delete.execute();
+			}
+			try (PreparedStatement insert = getConnection().prepareStatement(
+					"INSERT OR IGNORE INTO member_roles (team_id, player_uuid, role_id) VALUES (?, ?, ?)")) {
+				for (int roleId : roleIds) {
+					insert.setString(1, team.getId().toString());
+					insert.setString(2, playerUUID.toString());
+					insert.setInt(3, roleId);
+					insert.addBatch();
+				}
+				insert.executeBatch();
+			}
+		});
+		invalidatePlayer(team, playerUUID);
+	}
+
+	// base-role holders live in team_members, extra-role holders in member_roles
+	public List<UUID> getRoleMembers(Team team, int roleId) {
+		List<UUID> members = new ArrayList<>();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT player_uuid FROM team_members WHERE team_id = ? AND role_id = ? " +
+					"UNION SELECT player_uuid FROM member_roles WHERE team_id = ? AND role_id = ?")) {
+			ps.setString(1, team.getId().toString());
+			ps.setInt(2, roleId);
+			ps.setString(3, team.getId().toString());
+			ps.setInt(4, roleId);
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) members.add(UUID.fromString(rs.getString(1)));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting role members from database.", e);
+			throw new RuntimeException(e);
+		}
+		return members;
+	}
+
+	/**
+	 * Member counts per role id in one grouped query, so the Manager GUI snapshot doesn't
+	 * run a count per role (N+1). A member holding the same role twice counts once.
+	 */
+	public Map<Integer, Integer> countRoleMembers(Team team) {
+		Map<Integer, Integer> counts = new HashMap<>();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT role_id, COUNT(*) AS member_count FROM (" +
+					"SELECT role_id, player_uuid FROM team_members WHERE team_id = ? " +
+					"UNION SELECT role_id, player_uuid FROM member_roles WHERE team_id = ?" +
+					") GROUP BY role_id")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, team.getId().toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) counts.put(rs.getInt("role_id"), rs.getInt("member_count"));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while counting role members in database.", e);
+			throw new RuntimeException(e);
+		}
+		return counts;
+	}
+
+	//Inserts a role and returns it. Use systemKey = null for a custom role.
+
+	public TeamRole createRole(Team team, String name, int color, long permissions, int position, @Nullable String systemKey) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"INSERT INTO team_roles (team_id, name, permissions, color, position, system_key, flags) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				Statement.RETURN_GENERATED_KEYS)) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, name);
+			ps.setLong(3, permissions);
+			ps.setInt(4, color);
+			ps.setInt(5, position);
+			ps.setString(6, systemKey);
+			ps.setInt(7, TeamRole.FLAG_MAILABLE);
+			ps.executeUpdate();
+			playerPermCache.remove(team.getId());
+			try (ResultSet keys = ps.getGeneratedKeys()) {
+				return keys.next() ? getRole(keys.getInt(1)) : null;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while creating role in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	
+	// Updates every editable field of a role at once.
+
+	public void updateRole(TeamRole role, String name, int color, long permissions, int position, int flags) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"UPDATE team_roles SET name = ?, color = ?, permissions = ?, position = ?, flags = ? WHERE id = ?")) {
+			ps.setString(1, name);
+			ps.setInt(2, color);
+			ps.setLong(3, permissions);
+			ps.setInt(4, position);
+			ps.setInt(5, flags);
+			ps.setInt(6, role.id());
+			ps.execute();
+			playerPermCache.remove(role.teamId());
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while updating role in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+
+	// Deletes a custom role. System roles can't be deleted; assignments cascade.
+
+	public void deleteRole(Team team, int roleId) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"DELETE FROM team_roles WHERE id = ? AND team_id = ? AND system_key IS NULL")) {
+			ps.setInt(1, roleId);
+			ps.setString(2, team.getId().toString());
+			ps.execute();
+			playerPermCache.remove(team.getId());
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while deleting role from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+
+	// Moves a custom role one step in the hierarchy. +ve delta moves up, -ve away. 
+	// Only custom roles are reordered; positions are then reassigned so they stay distinct.
+
+	public void moveRole(Team team, int roleId, int delta) {
+		List<TeamRole> custom = new ArrayList<>();
+		for (TeamRole role : getTeamRoles(team)) {
+			if (!role.isSystem()) custom.add(role);
+		}
+		custom.sort(Comparator.comparingInt(TeamRole::position));
+		int index = -1;
+		for (int i = 0; i < custom.size(); i++) {
+			if (custom.get(i).id() == roleId) { index = i; break; }
+		}
+		int target = index + delta;
+		if (index < 0 || target < 0 || target >= custom.size()) return;
+
+		Collections.swap(custom, index, target);
+		inTransaction(() -> {
+			for (int i = 0; i < custom.size(); i++) {
+				setRolePosition(custom.get(i).id(), 2 + i);
+			}
+		});
+		playerPermCache.remove(team.getId());
+	}
+
+	private void setRolePosition(int roleId, int position) throws SQLException {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"UPDATE team_roles SET position = ? WHERE id = ?")) {
+			ps.setInt(1, position);
+			ps.setInt(2, roleId);
+			ps.execute();
+		}
+	}
+
+	@FunctionalInterface
+	public interface SQLRunnable {
+		void run() throws SQLException;
+	}
+
+
+	// Runs several statements as one unit, rolling back on any failure.
+
+	public void inTransaction(SQLRunnable work) {
+		try {
+			Connection connection = getConnection();
+			boolean previousAutoCommit = connection.getAutoCommit();
+			connection.setAutoCommit(false);
+			try {
+				work.run();
+				connection.commit();
+			} catch (SQLException | RuntimeException e) {
+				connection.rollback();
+				throw e;
+			} finally {
+				connection.setAutoCommit(previousAutoCommit);
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while running a database transaction.", e);
 			throw new RuntimeException(e);
 		}
 	}
@@ -834,6 +1140,7 @@ public class CapitolDatabase extends Database {
 			ps.execute();
 			individualPermCache.computeIfAbsent(team.getId(), k -> new HashMap<>())
 				.put(playerUUID, Optional.of(permissions));
+			invalidatePlayer(team, playerUUID);
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while setting individual permissions in database.", e);
 			throw new RuntimeException(e);
@@ -852,6 +1159,7 @@ public class CapitolDatabase extends Database {
 			ps.execute();
 			Map<UUID, Optional<Long>> teamCache = individualPermCache.get(team.getId());
 			if (teamCache != null) teamCache.put(playerUUID, Optional.empty());
+			invalidatePlayer(team, playerUUID);
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while removing individual permissions in database.", e);
 			throw new RuntimeException(e);
@@ -972,8 +1280,60 @@ public class CapitolDatabase extends Database {
 		}
 	}
 
+	// capitol blocks a player is the mayor of (cached; invalidation on any mayor change)
+	public List<CapitolBlockData> getMayorBlocks(UUID playerUuid) {
+		return mayorBlocksCache.computeIfAbsent(playerUuid, uuid -> {
+			try (PreparedStatement ps = getConnection().prepareStatement(
+					"SELECT id, team_id, dimension, x, y, z, is_capital, tier, name, mayor_uuid FROM capitol_blocks " +
+						"WHERE mayor_uuid = ?")) {
+				ps.setString(1, uuid.toString());
+				try (ResultSet rs = ps.executeQuery()) {
+					List<CapitolBlockData> blocks = new ArrayList<>();
+					while (rs.next()) blocks.add(CapitolBlockData.fromResultSet(rs));
+					return blocks;
+				}
+			} catch (SQLException e) {
+				Capitol.LOGGER.error("Error while getting a player's mayoral blocks from database.", e);
+				throw new RuntimeException(e);
+			}
+		});
+	}
+
+	/*
+	 * The capitol block whose claim area contains {@code chunkPos} and whose mayor is
+	 * {@code playerUuid}, or null. Uses the cached mayoral-block list, no SQL on the
+	 * hot path beyond the first lookup.
+	 */
+	@Nullable
+	public Long getMayorBlockAt(UUID playerUuid, ChunkPos chunkPos, Level level, Team team) {
+		String dim = level.dimension().location().toString();
+		for (CapitolBlockData block : getMayorBlocks(playerUuid)) {
+			if (!block.dimension().equals(dim)) continue;
+			if (!block.teamId().equals(team.getId())) continue;
+			ChunkPos blockChunk = new ChunkPos(block.pos());
+			int radius = block.claimRadius();
+			if (Math.abs(blockChunk.x - chunkPos.x) <= radius && Math.abs(blockChunk.z - chunkPos.z) <= radius) {
+				return block.id();
+			}
+		}
+		return null;
+	}
+
+	// The team's scoped mayor role, or null if it somehow has none.
+	@Nullable
+	public TeamRole getMayorRole(Team team) {
+		return getRoleByName(team, TeamRole.MAYOR_ROLE_NAME);
+	}
+
+	// Drops every cache entry for {@code playerUuid}'s mayoral blocks.
+	public void invalidateMayorCache(UUID playerUuid) {
+		mayorBlocksCache.remove(playerUuid);
+	}
+
 	// sets who runs a block (mayor). pass null to clear.
 	public void setCapitolBlockMayor(long capitolBlockId, @Nullable UUID mayorUuid) {
+		// the old and new mayor's cached block lists are both stale now
+		mayorBlocksCache.clear();
 		try (PreparedStatement ps = getConnection().prepareStatement(
 			"UPDATE capitol_blocks SET mayor_uuid = ? WHERE id = ?")) {
 			if (mayorUuid == null) {
@@ -989,13 +1349,414 @@ public class CapitolDatabase extends Database {
 		}
 	}
 
-	// the player that owns the team (the owner role)
+	// the player that owns the team, found by system key rather than role name
 	@Nullable
 	public UUID getTeamLeader(Team team) {
-		for (TeamMember member : getTeamMembers(team)) {
-			if (member.roleName().equals(TeamRole.OWNER_ROLE_NAME)) return member.playerUUID();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT team_members.player_uuid FROM team_members " +
+					"JOIN team_roles ON team_roles.id = team_members.role_id " +
+					"WHERE team_members.team_id = ? AND team_roles.system_key = 'owner' LIMIT 1")) {
+			ps.setString(1, team.getId().toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? UUID.fromString(rs.getString(1)) : null;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting team leader from database.", e);
+			throw new RuntimeException(e);
 		}
-		return null;
+	}
+
+	/**
+	 * Returns the id of the team's Capital capitol block, or null if it has none (not possible?). 
+	 */
+	@Nullable
+	public Long getCapitalBlockId(Team team) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT id FROM capitol_blocks WHERE team_id = ? AND is_capital = 1 LIMIT 1")) {
+			ps.setString(1, team.getId().toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getLong(1) : null;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting capital block from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	//disband requests / approvals / lock
+
+	public long getDisbandLockUntil(Team team) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT disband_lock_until FROM teams WHERE id = ?")) {
+			ps.setString(1, team.getId().toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getLong(1) : 0L;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while reading disband lock from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void setDisbandLockUntil(Team team, long until) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"UPDATE teams SET disband_lock_until = ? WHERE id = ?")) {
+			ps.setLong(1, until);
+			ps.setString(2, team.getId().toString());
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while writing disband lock to database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Nullable
+	public DisbandRequest getDisbandRequest(Team team) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT requested_by, requested_at FROM disband_requests WHERE team_id = ?")) {
+			ps.setString(1, team.getId().toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				if (!rs.next()) return null;
+				return new DisbandRequest(team.getId(), UUID.fromString(rs.getString("requested_by")), rs.getLong("requested_at"));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while reading disband request from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void upsertDisbandRequest(Team team, UUID requestedBy, long requestedAt) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"INSERT INTO disband_requests (team_id, requested_by, requested_at) VALUES (?, ?, ?) " +
+					"ON CONFLICT(team_id) DO UPDATE SET requested_by = excluded.requested_by, requested_at = excluded.requested_at")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, requestedBy.toString());
+			ps.setLong(3, requestedAt);
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while writing disband request to database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void deleteDisbandRequest(Team team) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"DELETE FROM disband_requests WHERE team_id = ?")) {
+			ps.setString(1, team.getId().toString());
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while deleting disband request from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// player -> approved (true) / denied (false). Absent = not yet responded.
+	public Map<UUID, Boolean> getDisbandApprovals(Team team) {
+		Map<UUID, Boolean> approvals = new HashMap<>();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT player_uuid, approved FROM disband_approvals WHERE team_id = ?")) {
+			ps.setString(1, team.getId().toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) approvals.put(UUID.fromString(rs.getString("player_uuid")), rs.getBoolean("approved"));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while reading disband approvals from database.", e);
+			throw new RuntimeException(e);
+		}
+		return approvals;
+	}
+
+	public void setDisbandApproval(Team team, UUID player, boolean approved) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"INSERT INTO disband_approvals (team_id, player_uuid, approved) VALUES (?, ?, ?) " +
+					"ON CONFLICT(team_id, player_uuid) DO UPDATE SET approved = excluded.approved")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, player.toString());
+			ps.setBoolean(3, approved);
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while writing disband approval to database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void deleteDisbandApproval(Team team, UUID player) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"DELETE FROM disband_approvals WHERE team_id = ? AND player_uuid = ?")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, player.toString());
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while deleting disband approval from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void clearDisbandApprovals(Team team) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"DELETE FROM disband_approvals WHERE team_id = ?")) {
+			ps.setString(1, team.getId().toString());
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while clearing disband approvals from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// mail
+
+	//Inserts one mail row plus a recipient row for each player, in a transaction.
+	public long insertMail(@Nullable UUID senderUuid, @Nullable UUID senderTeamId, @Nullable UUID targetTeamId,
+						   String subject, String body, boolean external, Collection<UUID> recipients) {
+		long[] mailId = {-1L};
+		long sentAt = System.currentTimeMillis();
+		inTransaction(() -> {
+			long id;
+			try (PreparedStatement ps = getConnection().prepareStatement(
+					"INSERT INTO mail (sender_uuid, sender_team_id, target_team_id, subject, body, sent_at, external) VALUES (?, ?, ?, ?, ?, ?, ?)",
+					Statement.RETURN_GENERATED_KEYS)) {
+				ps.setString(1, senderUuid == null ? null : senderUuid.toString());
+				ps.setString(2, senderTeamId == null ? null : senderTeamId.toString());
+				ps.setString(3, targetTeamId == null ? null : targetTeamId.toString());
+				ps.setString(4, subject);
+				ps.setString(5, body);
+				ps.setLong(6, sentAt);
+				ps.setBoolean(7, external);
+				ps.executeUpdate();
+				try (ResultSet keys = ps.getGeneratedKeys()) {
+					if (!keys.next()) throw new SQLException("No mail id returned");
+					id = keys.getLong(1);
+				}
+			}
+			try (PreparedStatement ps = getConnection().prepareStatement(
+					"INSERT OR IGNORE INTO mail_recipients (mail_id, recipient_uuid, is_read, deleted) VALUES (?, ?, 0, 0)")) {
+				for (UUID recipient : recipients) {
+					ps.setLong(1, id);
+					ps.setString(2, recipient.toString());
+					ps.addBatch();
+				}
+				ps.executeBatch();
+			}
+			// keep each inbox inside the number of boxes the Manager GUI can show
+			for (UUID recipient : recipients) trimInbox(recipient, MailLimits.INBOX_CAPACITY);
+			mailId[0] = id;
+		});
+		// trimming can drop an unread mail, so let the next read recount instead of guessing
+		for (UUID recipient : recipients) unreadMailCache.remove(recipient);
+		return mailId[0];
+	}
+
+	// Drops a recipient's oldest inbox mails until at most capacity remain
+	private void trimInbox(UUID playerUuid, int capacity) {
+		try {
+			try (PreparedStatement ps = getConnection().prepareStatement(
+					"DELETE FROM mail_recipients WHERE recipient_uuid = ? AND deleted = 1")) {
+				ps.setString(1, playerUuid.toString());
+				ps.executeUpdate();
+			}
+			int excess = countInboxMail(playerUuid) - Math.max(0, capacity);
+			if (excess > 0) {
+				try (PreparedStatement ps = getConnection().prepareStatement(
+						"DELETE FROM mail_recipients WHERE recipient_uuid = ? AND mail_id IN (" +
+							"SELECT mail.id FROM mail JOIN mail_recipients ON mail_recipients.mail_id = mail.id " +
+								"WHERE mail_recipients.recipient_uuid = ? AND mail_recipients.deleted = 0 " +
+								"ORDER BY mail.sent_at ASC, mail.id ASC LIMIT ?)")) {
+					ps.setString(1, playerUuid.toString());
+					ps.setString(2, playerUuid.toString());
+					ps.setInt(3, excess);
+					ps.executeUpdate();
+				}
+			}
+			// only bodies no recipient still holds are removed, so mail to two people survives one eviction
+			try (PreparedStatement ps = getConnection().prepareStatement(
+					"DELETE FROM mail WHERE id NOT IN (SELECT DISTINCT mail_id FROM mail_recipients)")) {
+				ps.execute();
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while trimming a mail inbox in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public List<MailHeader> getInboxPage(UUID playerUuid, int page, int size) {
+		List<MailHeader> headers = new ArrayList<>();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT mail.id, mail.sender_uuid, mail.sender_team_id, mail.target_team_id, mail.subject, mail.sent_at, mail.external, mail_recipients.is_read, " +
+					"(SELECT COUNT(*) FROM mail_recipients r WHERE r.mail_id = mail.id AND r.deleted = 0) AS recipients " +
+					"FROM mail JOIN mail_recipients ON mail_recipients.mail_id = mail.id " +
+					"WHERE mail_recipients.recipient_uuid = ? AND mail_recipients.deleted = 0 " +
+					"ORDER BY mail.sent_at DESC LIMIT ? OFFSET ?")) {
+			ps.setString(1, playerUuid.toString());
+			ps.setInt(2, size);
+			ps.setInt(3, Math.max(0, page) * size);
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) headers.add(readHeader(rs, rs.getBoolean("is_read")));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while reading mail inbox from database.", e);
+			throw new RuntimeException(e);
+		}
+		return headers;
+	}
+
+	public List<MailHeader> getSentPage(UUID playerUuid, int page, int size) {
+		List<MailHeader> headers = new ArrayList<>();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT id, sender_uuid, sender_team_id, target_team_id, subject, sent_at, external, " +
+					"(SELECT COUNT(*) FROM mail_recipients r WHERE r.mail_id = mail.id AND r.deleted = 0) AS recipients " +
+					"FROM mail WHERE sender_uuid = ? ORDER BY sent_at DESC LIMIT ? OFFSET ?")) {
+			ps.setString(1, playerUuid.toString());
+			ps.setInt(2, size);
+			ps.setInt(3, Math.max(0, page) * size);
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) headers.add(readHeader(rs, true));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while reading sent mail from database.", e);
+			throw new RuntimeException(e);
+		}
+		return headers;
+	}
+
+	private MailHeader readHeader(ResultSet rs, boolean read) throws SQLException {
+		return new MailHeader(
+			rs.getLong("id"),
+			nullableUuid(rs.getString("sender_uuid")),
+			nullableUuid(rs.getString("sender_team_id")),
+			nullableUuid(rs.getString("target_team_id")),
+			rs.getString("subject"),
+			rs.getLong("sent_at"),
+			read,
+			rs.getBoolean("external"),
+			rs.getInt("recipients")
+		);
+	}
+
+	//Body is only returned to the sender or a recipient.
+	@Nullable
+	public MailBody getMailBody(long mailId, UUID viewer) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT id, sender_uuid, sender_team_id, subject, body, sent_at, external FROM mail " +
+					"WHERE id = ? AND (sender_uuid = ? OR EXISTS (" +
+					"SELECT 1 FROM mail_recipients WHERE mail_recipients.mail_id = mail.id AND mail_recipients.recipient_uuid = ? AND mail_recipients.deleted = 0))")) {
+			ps.setLong(1, mailId);
+			ps.setString(2, viewer.toString());
+			ps.setString(3, viewer.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				if (!rs.next()) return null;
+				return new MailBody(
+					rs.getLong("id"),
+					nullableUuid(rs.getString("sender_uuid")),
+					nullableUuid(rs.getString("sender_team_id")),
+					rs.getString("subject"),
+					rs.getString("body"),
+					rs.getLong("sent_at"),
+					rs.getBoolean("external")
+				);
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while reading mail body from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void markMailRead(long mailId, UUID playerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"UPDATE mail_recipients SET is_read = 1 WHERE mail_id = ? AND recipient_uuid = ? AND is_read = 0")) {
+			ps.setLong(1, mailId);
+			ps.setString(2, playerUuid.toString());
+			if (ps.executeUpdate() > 0) unreadMailCache.computeIfPresent(playerUuid, (k, v) -> Math.max(0, v - 1));
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while marking mail read in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void deleteMailFor(long mailId, UUID playerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"UPDATE mail_recipients SET deleted = 1 WHERE mail_id = ? AND recipient_uuid = ? AND deleted = 0 AND is_read = 0")) {
+			ps.setLong(1, mailId);
+			ps.setString(2, playerUuid.toString());
+			if (ps.executeUpdate() > 0) unreadMailCache.computeIfPresent(playerUuid, (k, v) -> Math.max(0, v - 1));
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while deleting mail in database.", e);
+			throw new RuntimeException(e);
+		}
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"UPDATE mail_recipients SET deleted = 1 WHERE mail_id = ? AND recipient_uuid = ? AND deleted = 0 AND is_read = 1")) {
+			ps.setLong(1, mailId);
+			ps.setString(2, playerUuid.toString());
+			ps.executeUpdate();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while deleting read mail in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	public int countUnreadMail(UUID playerUuid) {
+		Integer cached = unreadMailCache.get(playerUuid);
+		if (cached != null) return cached;
+		int unread;
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT COUNT(*) FROM mail_recipients WHERE recipient_uuid = ? AND is_read = 0 AND deleted = 0")) {
+			ps.setString(1, playerUuid.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				unread = rs.next() ? rs.getInt(1) : 0;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while counting unread mail in database.", e);
+			throw new RuntimeException(e);
+		}
+		unreadMailCache.put(playerUuid, unread);
+		return unread;
+	}
+
+	public int countInboxMail(UUID playerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT COUNT(*) FROM mail_recipients WHERE recipient_uuid = ? AND deleted = 0")) {
+			ps.setString(1, playerUuid.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getInt(1) : 0;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while counting inbox mail in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// Brings every existing inbox down to capacity
+	public void trimAllInboxes(int capacity) {
+		List<UUID> recipients = new ArrayList<>();
+		try (PreparedStatement ps = getConnection().prepareStatement(
+				"SELECT DISTINCT recipient_uuid FROM mail_recipients")) {
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) recipients.add(UUID.fromString(rs.getString(1)));
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while listing mail inboxes to trim.", e);
+			throw new RuntimeException(e);
+		}
+		if (recipients.isEmpty()) return;
+		inTransaction(() -> {
+			for (UUID recipient : recipients) trimInbox(recipient, capacity);
+		});
+		unreadMailCache.clear();
+	}
+
+	public void purgeMailOlderThan(long cutoffMillis) {
+		try (PreparedStatement ps = getConnection().prepareStatement("DELETE FROM mail WHERE sent_at < ?")) {
+			ps.setLong(1, cutoffMillis);
+			ps.execute();
+			unreadMailCache.clear();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while purging old mail from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Nullable
+	private static UUID nullableUuid(@Nullable String value) {
+		return value == null || value.isEmpty() ? null : UUID.fromString(value);
 	}
 
 	/**
@@ -1034,6 +1795,8 @@ public class CapitolDatabase extends Database {
 		if (wasCapital) {
 			setCapitolPos(team, null, null);
 		}
+		// the block's mayor list is stale now
+		mayorBlocksCache.clear();
 	}
 
 	/**
@@ -1086,6 +1849,21 @@ public class CapitolDatabase extends Database {
 			}
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error looking up capitol block by position", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// one capitol block by its row id, or null
+	@Nullable
+	public CapitolBlockData getCapitolBlockById(long capitolBlockId) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT id, team_id, dimension, x, y, z, is_capital, tier, name, mayor_uuid FROM capitol_blocks WHERE id = ?")) {
+			ps.setLong(1, capitolBlockId);
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? CapitolBlockData.fromResultSet(rs) : null;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error looking up capitol block by id " + capitolBlockId, e);
 			throw new RuntimeException(e);
 		}
 	}
@@ -1150,6 +1928,21 @@ public class CapitolDatabase extends Database {
 			}
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error looking up capitol block id for chunk", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// Number of chunks a capitol block currently controls in one dimension.
+	public int countChunksForCapitolBlock(long capitolBlockId, String dimension) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT COUNT(*) FROM chunks WHERE capitol_block_id = ? AND dimension = ?")) {
+			ps.setLong(1, capitolBlockId);
+			ps.setString(2, dimension);
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getInt(1) : 0;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error counting chunks of capitol block " + capitolBlockId, e);
 			throw new RuntimeException(e);
 		}
 	}
@@ -1364,6 +2157,21 @@ public class CapitolDatabase extends Database {
 		chunkOwnerCache.values().forEach(dimCache ->
 			dimCache.entrySet().removeIf(e -> e.getValue().isPresent() && e.getValue().get().getId().equals(teamId)));
 		resetCurrentClaims(team);
+	}
+
+	public List<ClaimedChunk> getTeamForceloadedChunks(Team team) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT dimension, chunk_x, chunk_z FROM chunks WHERE team_id = ? AND force_loaded = 1")) {
+			ps.setString(1, team.getId().toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				List<ClaimedChunk> chunks = new ArrayList<>();
+				while (rs.next()) chunks.add(ClaimedChunk.fromResultSet(rs));
+				return chunks;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error getting forceloaded chunks for team " + team.getId(), e);
+			throw new RuntimeException(e);
+		}
 	}
 
 	public List<ClaimedChunk> getAllForceloadedChunks() {
@@ -1936,6 +2744,116 @@ public class CapitolDatabase extends Database {
 	}
 
 	/**
+	 * Returns one player's own custom sub-tabs in a team, oldest first, so the Manager GUI's tab row keeps
+	 * its order. The tabs are personal: a team's members never see each other's.
+	 *
+	 * @param team      the team to query
+	 * @param ownerUuid the player whose tabs are wanted
+	 * @return list of {@link TeamSubTab}s (may be empty)
+	 */
+	public List<TeamSubTab> getTeamSubTabs(Team team, UUID ownerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT * FROM team_sub_tabs WHERE team_id = ? AND owner_uuid = ? ORDER BY id ASC")) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, ownerUuid.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				List<TeamSubTab> tabs = new ArrayList<>();
+				while (rs.next()) tabs.add(new TeamSubTab(rs.getInt("id"), rs.getString("name"), rs.getInt("color")));
+				return tabs;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting team sub-tabs from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	/**
+	 * Inserts a player's sub-tab and returns it, or null when they are already at
+	 * TeamSubTab.MAX_PER_PLAYER tabs or already have one under that name.
+	 */
+	@Nullable
+	public TeamSubTab createTeamSubTab(Team team, UUID ownerUuid, String name, int colour) {
+		List<TeamSubTab> existing = getTeamSubTabs(team, ownerUuid);
+		if (existing.size() >= TeamSubTab.MAX_PER_PLAYER) return null;
+		for (TeamSubTab tab : existing) {
+			if (tab.name().equalsIgnoreCase(name)) return null;
+		}
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"INSERT INTO team_sub_tabs (team_id, owner_uuid, name, color) VALUES (?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+			ps.setString(1, team.getId().toString());
+			ps.setString(2, ownerUuid.toString());
+			ps.setString(3, name);
+			ps.setInt(4, colour);
+			ps.executeUpdate();
+			try (ResultSet keys = ps.getGeneratedKeys()) {
+				return keys.next() ? new TeamSubTab(keys.getInt(1), name, colour) : null;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while creating team sub-tab in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	/**
+	 * Renames (and recolours) one of a player's own sub-tabs, provided it still belongs to them and
+	 * no other of their tabs already holds the name.
+	 *
+	 * @param team      the team the tab must belong to
+	 * @param ownerUuid the player the tab must belong to
+	 * @param id        the tab's database id
+	 * @param name      the new name filter
+	 * @param colour    index into the GUI sheet's five colours
+	 * @return the updated tab, or {@code null} when it is gone or the name is taken
+	 */
+	@Nullable
+	public TeamSubTab renameTeamSubTab(Team team, UUID ownerUuid, int id, String name, int colour) {
+		List<TeamSubTab> existing = getTeamSubTabs(team, ownerUuid);
+		boolean found = false;
+		for (TeamSubTab tab : existing) {
+			if (tab.id() == id) {
+				found = true;
+			} else if (tab.name().equalsIgnoreCase(name)) {
+				return null;
+			}
+		}
+		if (!found) return null;
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"UPDATE team_sub_tabs SET name = ?, color = ? WHERE id = ? AND owner_uuid = ?")) {
+			ps.setString(1, name);
+			ps.setInt(2, colour);
+			ps.setInt(3, id);
+			ps.setString(4, ownerUuid.toString());
+			if (ps.executeUpdate() == 0) return null;
+			return new TeamSubTab(id, name, colour);
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while renaming team sub-tab in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	/**
+	 * Deletes one of a player's own sub-tabs. Scoped to the team and the player, so a forged id
+	 * cannot touch another team's or another player's tab.
+	 *
+	 * @return whether a row was removed
+	 */
+	public boolean deleteTeamSubTab(Team team, UUID ownerUuid, int id) {
+		for (TeamSubTab tab : getTeamSubTabs(team, ownerUuid)) {
+			if (tab.id() != id) continue;
+			try (PreparedStatement ps = getConnection().prepareStatement(
+				"DELETE FROM team_sub_tabs WHERE id = ? AND owner_uuid = ?")) {
+				ps.setInt(1, id);
+				ps.setString(2, ownerUuid.toString());
+				return ps.executeUpdate() > 0;
+			} catch (SQLException e) {
+				Capitol.LOGGER.error("Error while deleting team sub-tab in database.", e);
+				throw new RuntimeException(e);
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Returns the first sub-claim whose volume contains the given position, or null if none.
 	 *
 	 * @param dimension the dimension the position is in
@@ -1998,6 +2916,72 @@ public class CapitolDatabase extends Database {
 		}
 	}
 
+	/**
+	 * One page of a team's sub-claims for the directory, optionally filtered to one
+	 * owner and/or a name fragment.
+	 *
+	 * @param team        the team to list for
+	 * @param page        0-based page index
+	 * @param size        rows per page
+	 * @param ownerFilter only sub-claims owned by this player (null = everyone)
+	 * @param nameQuery   case-insensitive name fragment (null/blank = any)
+	 */
+	public List<SubClaim> getTeamSubClaimsPage(Team team, int page, int size, @Nullable UUID ownerFilter, @Nullable String nameQuery) {
+		StringBuilder sql = new StringBuilder("SELECT * FROM sub_claims WHERE team_id = ?");
+		if (ownerFilter != null) sql.append(" AND owner_uuid = ?");
+		if (nameQuery != null && !nameQuery.isBlank()) sql.append(" AND name LIKE ? COLLATE NOCASE");
+		sql.append(" ORDER BY name LIMIT ? OFFSET ?");
+		try (PreparedStatement ps = getConnection().prepareStatement(sql.toString())) {
+			int index = 1;
+			ps.setString(index++, team.getId().toString());
+			if (ownerFilter != null) ps.setString(index++, ownerFilter.toString());
+			if (nameQuery != null && !nameQuery.isBlank()) ps.setString(index++, "%" + nameQuery + "%");
+			ps.setInt(index++, size);
+			ps.setInt(index, Math.max(0, page) * size);
+			try (ResultSet rs = ps.executeQuery()) {
+				List<SubClaim> subClaims = new ArrayList<>();
+				while (rs.next()) subClaims.add(SubClaim.fromResultSet(rs));
+				return subClaims;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting a page of team sub-claims from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// Number of sub-claims a team owns, same filters as the directory page.
+	public int countTeamSubClaims(Team team, @Nullable UUID ownerFilter, @Nullable String nameQuery) {
+		StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM sub_claims WHERE team_id = ?");
+		if (ownerFilter != null) sql.append(" AND owner_uuid = ?");
+		if (nameQuery != null && !nameQuery.isBlank()) sql.append(" AND name LIKE ? COLLATE NOCASE");
+		try (PreparedStatement ps = getConnection().prepareStatement(sql.toString())) {
+			int index = 1;
+			ps.setString(index++, team.getId().toString());
+			if (ownerFilter != null) ps.setString(index++, ownerFilter.toString());
+			if (nameQuery != null && !nameQuery.isBlank()) ps.setString(index++, "%" + nameQuery + "%");
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getInt(1) : 0;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while counting team sub-claims in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	//Number of sub-claims a player owns.
+	public int countSubClaimsOwnedBy(UUID playerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT COUNT(*) FROM sub_claims WHERE owner_uuid = ?")) {
+			ps.setString(1, playerUuid.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getInt(1) : 0;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while counting sub-claims owned by player in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
 	// all sub-claims owned by a player
 	public List<SubClaim> getSubClaimsOwnedBy(UUID playerUuid) {
 		try (PreparedStatement ps = getConnection().prepareStatement(
@@ -2029,20 +3013,6 @@ public class CapitolDatabase extends Database {
 		}
 	}
 
-	// reassign the sub-claim's owner
-	public void setSubClaimOwner(UUID subClaimId, UUID newOwnerUuid) {
-		try (PreparedStatement ps = getConnection().prepareStatement(
-			"UPDATE sub_claims SET owner_uuid = ? WHERE id = ?")) {
-			ps.setString(1, newOwnerUuid.toString());
-			ps.setString(2, subClaimId.toString());
-			ps.execute();
-			clearSubClaimCache();
-		} catch (SQLException e) {
-			Capitol.LOGGER.error("Error while setting sub-claim owner in database.", e);
-			throw new RuntimeException(e);
-		}
-	}
-
 	// overwrite the sub-claim's member permission bitfield
 	public void setSubClaimPermissions(UUID subClaimId, long permissions) {
 		try (PreparedStatement ps = getConnection().prepareStatement(
@@ -2053,6 +3023,78 @@ public class CapitolDatabase extends Database {
 			clearSubClaimCache();
 		} catch (SQLException e) {
 			Capitol.LOGGER.error("Error while setting sub-claim permissions in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// one player's custom permission bits on a sub-claim, or null when they carry no override
+	@Nullable
+	public Long getSubClaimPlayerPermission(UUID subClaimId, UUID playerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT permissions FROM sub_claim_player_permissions WHERE sub_claim_id = ? AND player_uuid = ?")) {
+			ps.setString(1, subClaimId.toString());
+			ps.setString(2, playerUuid.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				return rs.next() ? rs.getLong("permissions") : null;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting a sub-claim player permission from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// every per-player override on one sub-claim, keyed by player
+	public Map<UUID, Long> getSubClaimPlayerPermissions(UUID subClaimId) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"SELECT player_uuid, permissions FROM sub_claim_player_permissions WHERE sub_claim_id = ?")) {
+			ps.setString(1, subClaimId.toString());
+			try (ResultSet rs = ps.executeQuery()) {
+				Map<UUID, Long> overrides = new LinkedHashMap<>();
+				while (rs.next()) overrides.put(UUID.fromString(rs.getString("player_uuid")), rs.getLong("permissions"));
+				return overrides;
+			}
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while getting sub-claim player permissions from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// add or overwrite one player's override on a sub-claim
+	public void setSubClaimPlayerPermission(UUID subClaimId, UUID playerUuid, long permissions) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"INSERT OR REPLACE INTO sub_claim_player_permissions (sub_claim_id, player_uuid, permissions) VALUES (?, ?, ?)")) {
+			ps.setString(1, subClaimId.toString());
+			ps.setString(2, playerUuid.toString());
+			ps.setLong(3, permissions);
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while setting a sub-claim player permission in database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// drop one player's override, so they fall back to the sub-claim's shared bits
+	public void removeSubClaimPlayerPermission(UUID subClaimId, UUID playerUuid) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"DELETE FROM sub_claim_player_permissions WHERE sub_claim_id = ? AND player_uuid = ?")) {
+			ps.setString(1, subClaimId.toString());
+			ps.setString(2, playerUuid.toString());
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while removing a sub-claim player permission from database.", e);
+			throw new RuntimeException(e);
+		}
+	}
+
+	// overwrite the sub-claim's protection bitfield
+	public void setSubClaimProtections(UUID subClaimId, long protections) {
+		try (PreparedStatement ps = getConnection().prepareStatement(
+			"UPDATE sub_claims SET protections = ? WHERE id = ?")) {
+			ps.setLong(1, protections);
+			ps.setString(2, subClaimId.toString());
+			ps.execute();
+		} catch (SQLException e) {
+			Capitol.LOGGER.error("Error while setting sub-claim protections in database.", e);
 			throw new RuntimeException(e);
 		}
 	}

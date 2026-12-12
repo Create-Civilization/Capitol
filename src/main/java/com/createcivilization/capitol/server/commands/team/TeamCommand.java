@@ -2,8 +2,9 @@ package com.createcivilization.capitol.server.commands.team;
 
 import com.createcivilization.capitol.common.data.*;
 import com.createcivilization.capitol.common.managers.DatabaseManager;
+import com.createcivilization.capitol.common.managers.RoleManager;
+import com.createcivilization.capitol.common.managers.TeamLifecycleManager;
 import com.createcivilization.capitol.common.modules.database.CapitolDatabase;
-import com.createcivilization.capitol.common.networking.packets.S2CChunkData;
 import com.createcivilization.capitol.common.networking.packets.S2CChunkRemove;
 import com.createcivilization.capitol.server.invites.InviteHandler;
 import com.mojang.authlib.GameProfile;
@@ -11,8 +12,6 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import com.mojang.brigadier.suggestion.Suggestions;
-import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -31,6 +30,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
 
 import java.awt.*;
 import java.util.LinkedHashMap;
@@ -38,7 +38,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 
 public class TeamCommand {
 
@@ -98,33 +97,24 @@ public class TeamCommand {
 						return builder.buildFuture();
 					})
 					.executes(TeamCommand::kickPlayer)))
-			.then(Commands.literal("leave").executes(TeamCommand::leaveTeam))
-			.then(Commands.literal("disband").executes(TeamCommand::promptDisband))
-			.then(Commands.literal("confirm_disband").executes(TeamCommand::confirmDisband))
 			.then(Commands.literal("transfer")
 				.then(Commands.argument("player", StringArgumentType.string())
 					.suggests(TeamCommand::suggestMembers)
-					.executes(TeamCommand::promptTransfer)))
-			.then(Commands.literal("confirm_transfer")
-				.then(Commands.argument("uuid", StringArgumentType.word())
-					.executes(TeamCommand::confirmTransfer)))
-			.then(Commands.literal("edit")
-				.then(Commands.literal("name")
-					.then(Commands.argument("value", StringArgumentType.string())
-						.executes(TeamCommand::editName)))
-				.then(Commands.literal("tag")
-					.then(Commands.argument("value", StringArgumentType.word())
-						.executes(TeamCommand::editTag)))
-				.then(Commands.literal("color")
-					.then(Commands.argument("value", StringArgumentType.word())
-						.suggests((context, builder) -> {
-							NAMED_COLORS.keySet().forEach(builder::suggest);
-							return builder.buildFuture();
-						})
-						.executes(TeamCommand::editColor)))
-				.then(Commands.literal("description")
-					.then(Commands.argument("value", StringArgumentType.string())
-						.executes(TeamCommand::editDescription))))
+					.executes(TeamCommand::transferLeadership)))
+			.then(Commands.literal("leave")
+				.then(Commands.argument("new_leader", StringArgumentType.string())
+					.suggests(TeamCommand::suggestMembers)
+					.executes(TeamCommand::leaveTeamWithLeader))
+				.executes(TeamCommand::leaveTeam))
+			.then(Commands.literal("disband")
+				.then(Commands.literal("approve").executes(context -> respondDisband(context, true)))
+				.then(Commands.literal("deny").executes(context -> respondDisband(context, false)))
+				.then(Commands.literal("cancel").executes(TeamCommand::cancelDisband))
+				.then(Commands.literal("status").executes(TeamCommand::disbandStatus))
+				.executes(TeamCommand::promptDisband))
+			.then(Commands.literal("confirm_disband")
+				.then(Commands.argument("team_name", StringArgumentType.string())
+					.executes(TeamCommand::confirmDisband)))
 			.then(TeamRoleCommand.register())
 			.then(TeamProtectionCommand.register())
 			.then(TeamPlayerCommand.register())
@@ -215,13 +205,26 @@ public class TeamCommand {
 
 		String name = StringArgumentType.getString(context, "name");
 
+		if (!Team.isValidName(name)) {
+			context.getSource().sendFailure(Component.translatable("commands.capitol.team.create.invalid_name").withStyle(ChatFormatting.RED));
+			return 0;
+		}
+
 		if (database.teamNameExists(name)) {
 			context.getSource().sendFailure(Component.translatable("commands.capitol.team.create.name_exists").withStyle(ChatFormatting.RED));
 			return 0;
 		}
 
-		String colorInput = StringArgumentType.getString(context, "color");
+		String hex = NAMED_COLORS.getOrDefault(
+			StringArgumentType.getString(context, "color").toLowerCase(),
+			StringArgumentType.getString(context, "color")
+		).replace("#", "");
 		String tag = StringArgumentType.getString(context, "tag");
+
+		if (!Team.isValidTag(tag)) {
+			context.getSource().sendFailure(Component.translatable("commands.capitol.team.create.invalid_tag").withStyle(ChatFormatting.RED));
+			return 0;
+		}
 
 		String description;
 		try {
@@ -230,9 +233,11 @@ public class TeamCommand {
 			description = "";
 		}
 
-		Color color = parseColor(colorInput);
-		if (color == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.create.invalid_color", colorInput).withStyle(ChatFormatting.RED));
+		Color color;
+		try {
+			color = new Color((int) Long.parseLong(hex, 16), true);
+		} catch (NumberFormatException e) {
+			context.getSource().sendFailure(Component.translatable("commands.capitol.team.create.invalid_color", hex).withStyle(ChatFormatting.RED));
 			return 0;
 		}
 
@@ -257,11 +262,6 @@ public class TeamCommand {
 			return 0;
 		}
 
-		if (!Permission.KICK_MEMBERS.hasPermission(database.getPlayerPermission(player, team))) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.kick.no_permission").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
 		GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
 		Optional<GameProfile> profile = profileCache.get(playerName);
 		if (profile.isEmpty()) {
@@ -270,7 +270,18 @@ public class TeamCommand {
 		}
 
 		GameProfile gameProfile = profile.get();
-		database.removePlayerFromTeam(gameProfile.getId(), team);
+
+		// hierarchy and permission checks are all in RoleManager
+		RoleManager.Check result = RoleManager.kick(player, team, gameProfile.getId());
+		if (!result.ok()) return TeamRoleCommand.failCommand(context, result.langKey(), result.args());
+
+		InviteHandler.clearInvites(gameProfile.getId());
+
+		ServerPlayer online = context.getSource().getServer().getPlayerList().getPlayer(gameProfile.getId());
+		if (online != null) {
+			online.sendSystemMessage(Component.translatable("commands.capitol.team.kick.notify",
+				Component.literal(team.getName()).withStyle(ChatFormatting.GOLD)).withStyle(ChatFormatting.RED));
+		}
 
 		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.kick.success",
 			Component.literal(gameProfile.getName()).withStyle(ChatFormatting.WHITE))
@@ -279,41 +290,59 @@ public class TeamCommand {
 	}
 
 	private static int leaveTeam(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
+		return leaveTeam(context, null);
+	}
+
+	private static int leaveTeamWithLeader(CommandContext<CommandSourceStack> context) {
+		GameProfile leader = resolveProfile(context, "new_leader");
+		if (leader == null) return 0;
+		return leaveTeam(context, leader.getId());
+	}
+
+	private static int leaveTeam(CommandContext<CommandSourceStack> context, @Nullable UUID newLeader) {
 		Player player = context.getSource().getPlayer();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) return failCommand(context, "commands.capitol.not_in_team_error");
 
-		Team team = database.getPlayerTeam(player);
-		if (team == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.not_in_team_error").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		if (database.getPlayerRole(player, team).isOwner()) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.leave.is_owner").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		database.removePlayerFromTeam(player, team);
+		RoleManager.Check result = TeamLifecycleManager.leaveTeam(player, team, newLeader);
+		if (!result.ok()) return fail(context, result);
 
 		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.leave.success",
 			Component.literal(team.getName()).withStyle(ChatFormatting.GOLD))
-			.withStyle(ChatFormatting.GRAY), false);
+			.withStyle(ChatFormatting.GRAY), true);
+		return 1;
+	}
+
+	private static int transferLeadership(CommandContext<CommandSourceStack> context) {
+		Player player = context.getSource().getPlayer();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) return failCommand(context, "commands.capitol.not_in_team_error");
+
+		GameProfile target = resolveProfile(context, "player");
+		if (target == null) return 0;
+
+		RoleManager.Check result = TeamLifecycleManager.transferLeadership(player, team, target.getId());
+		if (!result.ok()) return fail(context, result);
+
+		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.transfer.success",
+			Component.literal(target.getName()).withStyle(ChatFormatting.WHITE))
+			.withStyle(ChatFormatting.GRAY), true);
 		return 1;
 	}
 
 	private static int promptDisband(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
 		Player player = context.getSource().getPlayer();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) return failCommand(context, "commands.capitol.not_in_team_error");
 
-		Team team = database.getPlayerTeam(player);
-		if (team == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.not_in_team_error").withStyle(ChatFormatting.RED));
-			return 0;
-		}
+		RoleManager.Check allowed = TeamLifecycleManager.canStartDisband(player, team);
+		if (!allowed.ok()) return fail(context, allowed);
 
-		if (!Permission.MANAGE_TEAM.hasPermission(database.getPlayerPermission(player, team))) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.disband.no_permission").withStyle(ChatFormatting.RED));
-			return 0;
+		if (TeamLifecycleManager.hasApprovers(team, player.getUUID())) {
+			TeamLifecycleManager.startDisbandRequest(player, team);
+			context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.disband.requested",
+				Component.literal(team.getName()).withStyle(ChatFormatting.GOLD)).withStyle(ChatFormatting.YELLOW), true);
+			return 1;
 		}
 
 		context.getSource().sendSuccess(() ->
@@ -323,7 +352,7 @@ public class TeamCommand {
 				.append(Component.literal(" "))
 				.append(Component.translatable("commands.capitol.team.disband.confirm_yes")
 					.withStyle(s -> s.withColor(ChatFormatting.GREEN).withBold(true)
-						.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/capitol team confirm_disband"))
+						.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/capitol team confirm_disband " + team.getName()))
 						.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.translatable("commands.capitol.team.disband.confirm_hover")))))
 				.append(Component.literal(" "))
 				.append(Component.translatable("commands.capitol.team.disband.confirm_no")
@@ -333,242 +362,100 @@ public class TeamCommand {
 	}
 
 	private static int confirmDisband(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
 		Player player = context.getSource().getPlayer();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) return failCommand(context, "commands.capitol.not_in_team_error");
 
-		Team team = database.getPlayerTeam(player);
-		if (team == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.not_in_team_error").withStyle(ChatFormatting.RED));
-			return 0;
-		}
+		RoleManager.Check allowed = TeamLifecycleManager.canStartDisband(player, team);
+		if (!allowed.ok()) return fail(context, allowed);
 
-		if (!Permission.MANAGE_TEAM.hasPermission(database.getPlayerPermission(player, team))) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.disband.no_permission").withStyle(ChatFormatting.RED));
-			return 0;
-		}
+		// the typed-name shortcut only applies when nobody can approve; a team with approvers
+		// must go through the approval flow, so it can never be disbanded by an immediate confirm
+		if (TeamLifecycleManager.hasApprovers(team, player.getUUID()))
+			return failCommand(context, "commands.capitol.team.disband.requires_approval");
 
-		List<ClaimedChunk> chunks = database.getTeamChunks(team);
-		database.removeTeam(team);
+		// typed-name confirmation to prevent mis-click
+		String typed = StringArgumentType.getString(context, "team_name");
+		if (!typed.equals(team.getName())) return failCommand(context, "commands.capitol.team.disband.name_mismatch");
 
-		for (ClaimedChunk chunk : chunks) {
-			ResourceKey<Level> dimKey = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(chunk.dimension()));
-			ServerLevel level = context.getSource().getServer().getLevel(dimKey);
-			if (level == null) continue;
-			ChunkPos chunkPos = new ChunkPos(chunk.chunkX(), chunk.chunkZ());
-			S2CChunkRemove packet = new S2CChunkRemove(chunkPos.toLong());
-			PacketDistributor.sendToPlayersTrackingChunk(level, chunkPos, packet);
-		}
-
+		TeamLifecycleManager.finalizeDisband(team);
 		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.disband.success").withStyle(ChatFormatting.GREEN), true);
 		return 1;
 	}
 
-	private static int promptTransfer(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
+	private static int respondDisband(CommandContext<CommandSourceStack> context, boolean approve) {
 		Player player = context.getSource().getPlayer();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) return failCommand(context, "commands.capitol.not_in_team_error");
 
-		Team team = database.getPlayerTeam(player);
-		if (team == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.not_in_team_error").withStyle(ChatFormatting.RED));
-			return 0;
-		}
+		RoleManager.Check result = TeamLifecycleManager.respondDisband(player, team, approve);
+		if (!result.ok()) return fail(context, result);
 
-		if (!database.getPlayerRole(player, team).isOwner()) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.transfer.not_owner").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		String playerName = StringArgumentType.getString(context, "player");
-		GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
-		Optional<GameProfile> profile = profileCache.get(playerName);
-		if (profile.isEmpty()) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.no_player_found", playerName).withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		GameProfile target = profile.get();
-		if (target.getId().equals(player.getUUID())) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.transfer.self").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		if (!database.isPlayerInTeam(target.getId(), team)) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.player_not_in_team", target.getName(), team.getName()).withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		context.getSource().sendSuccess(() ->
-			Component.translatable("commands.capitol.team.transfer.confirm",
-				Component.literal(target.getName()).withStyle(ChatFormatting.BOLD, ChatFormatting.GOLD))
-				.withStyle(ChatFormatting.RED)
-				.append(Component.literal(" "))
-				.append(Component.translatable("commands.capitol.team.transfer.confirm_yes")
-					.withStyle(s -> s.withColor(ChatFormatting.GREEN).withBold(true)
-						.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/capitol team confirm_transfer " + target.getId()))
-						.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.translatable("commands.capitol.team.transfer.confirm_hover")))))
-				.append(Component.literal(" "))
-				.append(Component.translatable("commands.capitol.team.transfer.confirm_no")
-					.withStyle(s -> s.withColor(ChatFormatting.DARK_RED).withBold(true))),
-			false);
+		String key = approve ? "commands.capitol.team.disband.approved" : "commands.capitol.team.disband.cancelled";
+		context.getSource().sendSuccess(() -> Component.translatable(key).withStyle(ChatFormatting.GREEN), true);
 		return 1;
 	}
 
-	private static int confirmTransfer(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
+	private static int cancelDisband(CommandContext<CommandSourceStack> context) {
 		Player player = context.getSource().getPlayer();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) return failCommand(context, "commands.capitol.not_in_team_error");
 
-		Team team = database.getPlayerTeam(player);
-		if (team == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.not_in_team_error").withStyle(ChatFormatting.RED));
-			return 0;
-		}
+		RoleManager.Check result = TeamLifecycleManager.cancelDisband(player, team);
+		if (!result.ok()) return fail(context, result);
 
-		if (!database.getPlayerRole(player, team).isOwner()) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.transfer.not_owner").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		UUID targetUuid;
-		try {
-			targetUuid = UUID.fromString(StringArgumentType.getString(context, "uuid"));
-		} catch (IllegalArgumentException e) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.transfer.self").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		if (!database.isPlayerInTeam(targetUuid, team)) {
-			GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
-			String name = profileCache.get(targetUuid).map(GameProfile::getName).orElse(targetUuid.toString());
-			context.getSource().sendFailure(Component.translatable("commands.capitol.player_not_in_team", name, team.getName()).withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		TeamRole ownerRole = database.getRoleByName(team, TeamRole.OWNER_ROLE_NAME);
-		TeamRole memberRole = database.getRoleByName(team, TeamRole.MEMBER_ROLE_NAME);
-		database.updatePlayerRole(targetUuid, team, ownerRole);
-		database.updatePlayerRole(player.getUUID(), team, memberRole);
-
-		GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
-		String targetName = profileCache.get(targetUuid).map(GameProfile::getName).orElse(targetUuid.toString());
-		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.transfer.success",
-			Component.literal(targetName).withStyle(ChatFormatting.GOLD))
-			.withStyle(ChatFormatting.GREEN), true);
+		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.disband.cancelled").withStyle(ChatFormatting.GREEN), true);
 		return 1;
 	}
 
-	private static int editName(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
-		Team team = requireManageableTeam(context);
-		if (team == null) return 0;
-
-		String newName = StringArgumentType.getString(context, "value");
-		if (!newName.equals(team.getName()) && database.teamNameExists(newName)) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.create.name_exists").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		database.updateTeamName(team, newName);
-		broadcastTeamUpdate(context, team);
-		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.edit.name",
-			Component.literal(newName).withStyle(ChatFormatting.WHITE)).withStyle(ChatFormatting.GREEN), true);
-		return 1;
-	}
-
-	private static int editTag(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
-		Team team = requireManageableTeam(context);
-		if (team == null) return 0;
-
-		String newTag = StringArgumentType.getString(context, "value");
-		database.updateTeamTag(team, newTag);
-		broadcastTeamUpdate(context, team);
-		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.edit.tag",
-			Component.literal(newTag).withStyle(ChatFormatting.WHITE)).withStyle(ChatFormatting.GREEN), true);
-		return 1;
-	}
-
-	private static int editColor(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
-		Team team = requireManageableTeam(context);
-		if (team == null) return 0;
-
-		String colorInput = StringArgumentType.getString(context, "value");
-		Color color = parseColor(colorInput);
-		if (color == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.create.invalid_color", colorInput).withStyle(ChatFormatting.RED));
-			return 0;
-		}
-
-		database.updateTeamColor(team, color.getRGB());
-		broadcastTeamUpdate(context, team);
-		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.edit.color").withStyle(ChatFormatting.GREEN), true);
-		return 1;
-	}
-
-	private static int editDescription(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
-		Team team = requireManageableTeam(context);
-		if (team == null) return 0;
-
-		String newDescription = StringArgumentType.getString(context, "value");
-		database.updateTeamDescription(team, newDescription);
-		broadcastTeamUpdate(context, team);
-		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.edit.description").withStyle(ChatFormatting.GREEN), true);
-		return 1;
-	}
-
-	private static Team requireManageableTeam(CommandContext<CommandSourceStack> context) {
-		CapitolDatabase database = DatabaseManager.database;
+	private static int disbandStatus(CommandContext<CommandSourceStack> context) {
 		Player player = context.getSource().getPlayer();
+		Team team = DatabaseManager.database.getPlayerTeam(player);
+		if (team == null) return failCommand(context, "commands.capitol.not_in_team_error");
 
-		Team team = database.getPlayerTeam(player);
-		if (team == null) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.not_in_team_error").withStyle(ChatFormatting.RED));
-			return null;
-		}
+		DisbandRequest request = DatabaseManager.database.getDisbandRequest(team);
+		if (request == null) return failCommand(context, "commands.capitol.team.disband.no_request");
 
-		if (!Permission.MANAGE_TEAM.hasPermission(database.getPlayerPermission(player, team))) {
-			context.getSource().sendFailure(Component.translatable("commands.capitol.team.edit.no_permission").withStyle(ChatFormatting.RED));
-			return null;
+		Map<UUID, Boolean> approvals = DatabaseManager.database.getDisbandApprovals(team);
+		context.getSource().sendSuccess(() -> Component.translatable("commands.capitol.team.disband.status_header")
+			.withStyle(ChatFormatting.GOLD), false);
+		for (Map.Entry<UUID, Boolean> entry : approvals.entrySet()) {
+			String name = context.getSource().getServer().getProfileCache().get(entry.getKey())
+				.map(GameProfile::getName).orElse("Unknown");
+			String state = entry.getValue() ? "\u2714" : "...";
+			context.getSource().sendSuccess(() -> Component.literal(name + ": " + state).withStyle(ChatFormatting.GRAY), false);
 		}
-		return team;
+		return 1;
 	}
 
-	private static void broadcastTeamUpdate(CommandContext<CommandSourceStack> context, Team team) {
-		CapitolDatabase database = DatabaseManager.database;
-		Team fresh = database.getTeam(team.getId());
-		if (fresh == null) return;
-
-		for (ClaimedChunk chunk : database.getTeamChunks(fresh)) {
-			ResourceKey<Level> dimKey = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(chunk.dimension()));
-			ServerLevel level = context.getSource().getServer().getLevel(dimKey);
-			if (level == null) continue;
-			ChunkPos chunkPos = new ChunkPos(chunk.chunkX(), chunk.chunkZ());
-			S2CChunkData packet = new S2CChunkData(chunkPos.toLong(), fresh, Optional.empty());
-			PacketDistributor.sendToPlayersTrackingChunk(level, chunkPos, packet);
-		}
-	}
-
-	private static Color parseColor(String input) {
-		String hex = NAMED_COLORS.getOrDefault(input.toLowerCase(), input).replace("#", "");
-		try {
-			return new Color((int) Long.parseLong(hex, 16), true);
-		} catch (NumberFormatException e) {
-			return null;
-		}
-	}
-
-	private static CompletableFuture<Suggestions> suggestMembers(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+	private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestMembers(
+		CommandContext<CommandSourceStack> context, com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
 		CapitolDatabase database = DatabaseManager.database;
 		Team team = database.getPlayerTeam(context.getSource().getPlayer());
-		if (team == null) {
-			builder.suggest("YOU ARE NOT IN A TEAM");
-			return builder.buildFuture();
-		}
+		if (team == null) return builder.buildFuture();
 		GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
 		for (TeamMember member : database.getTeamMembers(team)) {
-			profileCache.get(member.playerUUID()).ifPresent(gameProfile -> builder.suggest(gameProfile.getName()));
+			profileCache.get(member.playerUUID()).ifPresent(profile -> builder.suggest(profile.getName()));
 		}
 		return builder.buildFuture();
+	}
+
+	@Nullable
+	private static GameProfile resolveProfile(CommandContext<CommandSourceStack> context, String argName) {
+		String name = StringArgumentType.getString(context, argName);
+		Optional<GameProfile> profile = context.getSource().getServer().getProfileCache().get(name);
+		if (profile.isEmpty()) {
+			TeamRoleCommand.failCommand(context, "commands.capitol.no_player_found", name);
+			return null;
+		}
+		return profile.get();
+	}
+
+	private static int fail(CommandContext<CommandSourceStack> context, RoleManager.Check result) {
+		return failCommand(context, result.langKey(), result.args());
+	}
+
+	private static int failCommand(CommandContext<CommandSourceStack> context, String key, Object... args) {
+		return TeamRoleCommand.failCommand(context, key, args);
 	}
 }

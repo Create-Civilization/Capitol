@@ -7,6 +7,7 @@ import com.createcivilization.capitol.common.data.SubClaim;
 import com.createcivilization.capitol.common.data.SubClaimProtection;
 import com.createcivilization.capitol.common.data.Team;
 import com.createcivilization.capitol.common.data.TeamProtection;
+import com.createcivilization.capitol.common.data.TeamRole;
 import com.createcivilization.capitol.common.modules.database.CapitolDatabase;
 import dev.ryanhcode.sable.companion.SubLevelAccess;
 import net.minecraft.core.BlockPos;
@@ -78,19 +79,19 @@ public class ProtectionManager {
 
 		SubClaim subClaim = getSubClaimAt(level, pos);
 		if (subClaim != null) {
-			if (player instanceof FakePlayer) return resolveSubClaimFakePlayer(player, level, permission, subClaim);
-			if (exceptions != null && exceptions.matchesBlock(block)) return Result.ALLOW;
+			if (player instanceof FakePlayer) return resolveFakePlayer(player, level, subClaim.teamId());
 			return resolveSubClaimPermission(player, permission, subClaim);
 		}
 
-		Team team = database().getChunkOwner(new ChunkPos(pos), level);
+		ChunkPos chunkPos = new ChunkPos(pos);
+		Team team = database().getChunkOwner(chunkPos, level);
 		if (team == null) return Result.PASS;
 
 		if (player instanceof FakePlayer) return resolveFakePlayer(player, level, team);
 
 		if (exceptions != null && exceptions.matchesBlock(block)) return Result.ALLOW;
 
-		return resolvePermission(player, permission, team);
+		return resolvePermission(player, permission, team, chunkPos, level);
 	}
 
 	/**
@@ -122,7 +123,7 @@ public class ProtectionManager {
 
 	}
 
-	/** Checks whether {@code player} can break {@code block} in the real-world chunk at {@code pos}. */
+	/** Checks whether {@code player} can break {@code block} in the real-world position {@code pos}. */
 	public static Result checkBlockBreak(Player player, Block block, Level level, BlockPos pos) {
 		return checkBlockAction(player, block, Permission.BREAK_BLOCKS, level, pos, blockBreakExceptions);
 	}
@@ -131,7 +132,7 @@ public class ProtectionManager {
 		return checkSublevelBlockAction(player, block, Permission.BREAK_BLOCKS, subLevel, blockBreakExceptions);
 	}
 
-	/** Checks whether {@code player} can place {@code block} in the real-world chunk at {@code pos}. */
+	/** Checks whether {@code player} can place {@code block} in the real-world position {@code pos}. */
 	public static Result checkBlockPlace(Player player, Block block, Level level, BlockPos pos) {
 		return checkBlockAction(player, block, Permission.PLACE_BLOCKS, level, pos, blockPlaceExceptions);
 	}
@@ -141,7 +142,7 @@ public class ProtectionManager {
 		return checkSublevelBlockAction(player, block, Permission.PLACE_BLOCKS, subLevel, blockPlaceExceptions);
 	}
 
-	/** Checks whether {@code player} can interact with {@code block} in the real-world chunk at {@code pos}. */
+	/** Checks whether {@code player} can interact with {@code block} in the real-world position {@code pos}. */
 	public static Result checkBlockInteract(Player player, Block block, Level level, BlockPos pos) {
 		return checkBlockAction(player, block, Permission.INTERACT_BLOCKS, level, pos, blockInteractExceptions);
 	}
@@ -151,7 +152,7 @@ public class ProtectionManager {
 		return checkSublevelBlockAction(player, block, Permission.INTERACT_BLOCKS, subLevel, blockInteractExceptions);
 	}
 
-	/** Checks whether {@code player} can open a container at the real-world chunk at {@code pos}. */
+	/** Checks whether {@code player} can open a container at the real-world position {@code pos}. */
 	public static Result checkContainerOpen(Player player, Block block, Level level, BlockPos pos) {
 		return checkBlockAction(player, block, Permission.OPEN_CONTAINERS, level, pos, blockInteractExceptions);
 	}
@@ -161,7 +162,7 @@ public class ProtectionManager {
 		return checkSublevelBlockAction(player, block, Permission.OPEN_CONTAINERS, subLevel, blockInteractExceptions);
 	}
 
-	/** Checks whether {@code player} can trigger redstone at the real-world chunk at {@code pos}. */
+	/** Checks whether {@code player} can trigger redstone at the real-world position {@code pos}. */
 	public static Result checkRedstoneInteract(Player player, Block block, Level level, BlockPos pos) {
 		return checkBlockAction(player, block, Permission.INTERACT_REDSTONE, level, pos, blockInteractExceptions);
 	}
@@ -171,29 +172,29 @@ public class ProtectionManager {
 		return checkSublevelBlockAction(player, block, Permission.INTERACT_REDSTONE, subLevel, blockInteractExceptions);
 	}
 
-	/** Checks whether {@code player} can use {@code item} in the real-world chunk at {@code pos}. */
+	/** Checks whether {@code player} can use {@code item} in the real-world position {@code pos}. */
 	public static Result checkItemUse(Player player, Item item, Level level, BlockPos pos) {
 		if (player.hasPermissions(4)) return Result.ALLOW;
 
 		SubClaim subClaim = getSubClaimAt(level, pos);
 		if (subClaim != null) {
-			if (player instanceof FakePlayer) return resolveSubClaimFakePlayer(player, level, Permission.USE_ITEMS, subClaim);
-			if (itemUseExceptions.matchesItem(item)) return Result.ALLOW;
+			if (player instanceof FakePlayer) return resolveFakePlayer(player, level, subClaim.teamId());
 			return resolveSubClaimPermission(player, Permission.USE_ITEMS, subClaim);
 		}
 
-		Team team = database().getChunkOwner(new ChunkPos(pos), level);
+		ChunkPos chunkPos = new ChunkPos(pos);
+		Team team = database().getChunkOwner(chunkPos, level);
 		if (team == null) return Result.PASS;
 
 		if (player instanceof FakePlayer) return resolveFakePlayer(player, level, team);
 
 		if (itemUseExceptions.matchesItem(item)) return Result.ALLOW;
 
-		return resolvePermission(player, Permission.USE_ITEMS, team);
+		return resolvePermission(player, Permission.USE_ITEMS, team, chunkPos, level);
 	}
 
 	/**
-	 * Checks whether {@code player} can interact with or kill {@code target} in the chunk at {@code pos}.
+	 * Checks whether {@code player} can interact with or kill {@code target} at {@code pos}.
 	 * Entities not on the protected entities list are always allowed.
 	 */
 	public static Result checkEntityAction(Player player, Entity target, Permission permission, Level level, BlockPos pos) {
@@ -201,19 +202,20 @@ public class ProtectionManager {
 
 		SubClaim subClaim = getSubClaimAt(level, pos);
 		if (subClaim != null) {
-			if (player instanceof FakePlayer) return resolveSubClaimFakePlayer(player, level, permission, subClaim);
+			if (player instanceof FakePlayer) return resolveFakePlayer(player, level, subClaim.teamId());
 			if (!isEntityProtected(target)) return Result.ALLOW;
 			return resolveSubClaimPermission(player, permission, subClaim);
 		}
 
-		Team team = database().getChunkOwner(new ChunkPos(pos), level);
+		ChunkPos chunkPos = new ChunkPos(pos);
+		Team team = database().getChunkOwner(chunkPos, level);
 		if (team == null) return Result.PASS;
 
 		if (player instanceof FakePlayer) return resolveFakePlayer(player, level, team);
 
 		if (!isEntityProtected(target)) return Result.ALLOW;
 
-		return resolvePermission(player, permission, team);
+		return resolvePermission(player, permission, team, chunkPos, level);
 	}
 
 	/**
@@ -225,16 +227,17 @@ public class ProtectionManager {
 
 		SubClaim subClaim = getSubClaimAt(level, pos);
 		if (subClaim != null) {
-			if (player instanceof FakePlayer) return resolveSubClaimFakePlayer(player, level, permission, subClaim);
+			if (player instanceof FakePlayer) return resolveFakePlayer(player, level, subClaim.teamId());
 			return resolveSubClaimPermission(player, permission, subClaim);
 		}
 
-		Team team = database().getChunkOwner(new ChunkPos(pos), level);
+		ChunkPos chunkPos = new ChunkPos(pos);
+		Team team = database().getChunkOwner(chunkPos, level);
 		if (team == null) return Result.PASS;
 
 		if (player instanceof FakePlayer) return resolveFakePlayer(player, level, team);
 
-		return resolvePermission(player, permission, team);
+		return resolvePermission(player, permission, team, chunkPos, level);
 	}
 
 	/**
@@ -256,7 +259,7 @@ public class ProtectionManager {
 		return database().isProtectionEnabled(team, TeamProtection.EXPLOSION) ? Result.DENY : Result.ALLOW;
 	}
 
-	/** Checks whether fire is allowed to spread into the chunk at {@code targetPos}. */
+	/** Checks whether fire is allowed to spread to {@code targetPos}. */
 	public static Result checkFireSpread(Level level, BlockPos targetPos) {
 		if (!CapitolConfig.PROTECT_FIRE_SPREAD.get()) return Result.PASS;
 
@@ -271,7 +274,7 @@ public class ProtectionManager {
 		return database().isProtectionEnabled(team, TeamProtection.FIRE) ? Result.DENY : Result.ALLOW;
 	}
 
-	/** Checks whether a piston at {@code pistonPos} can push into the chunk at {@code targetPos}. */
+	/** Checks whether a piston at {@code pistonPos} can push into {@code targetPos}. */
 	public static Result checkPistonCrossBoundary(Level level, BlockPos pistonPos, BlockPos targetPos) {
 		if (!CapitolConfig.PROTECT_PISTONS.get()) return Result.PASS;
 
@@ -305,7 +308,7 @@ public class ProtectionManager {
 	}
 
 	/**
-	 * Checks whether {@code entity} is allowed to grief a block in the chunk at {@code pos}.
+	 * Checks whether {@code entity} is allowed to grief a block at {@code pos}.
 	 * Entities in the {@code ENTITIES_ALLOWED_TO_GRIEF} list always bypass the protection.
 	 */
 	public static Result checkMobGriefing(Entity entity, Level level, BlockPos pos) {
@@ -323,7 +326,7 @@ public class ProtectionManager {
 		return database().isProtectionEnabled(team, TeamProtection.MOB_GRIEFING) ? Result.DENY : Result.ALLOW;
 	}
 
-	/** Checks whether a player walking over a crop in the chunk at {@code pos} should be prevented from trampling it. */
+	/** Checks whether a player walking over a crop at {@code pos} should be prevented from trampling it. */
 	public static Result checkCropTrample(Level level, BlockPos pos) {
 		if (!CapitolConfig.PROTECT_CROP_TRAMPLING.get()) return Result.PASS;
 
@@ -409,7 +412,7 @@ public class ProtectionManager {
 		return resolveFakePlayer(player, level, targetTeam.getId());
 	}
 
-	/** Looks up the sub-claim containing block {@code pos} in {@code level}; returns it, or null if none. */
+	// sub-claim at a block pos, or null
 	@Nullable
 	private static SubClaim getSubClaimAt(Level level, BlockPos pos) {
 		return database().getSubClaimAt(
@@ -418,15 +421,14 @@ public class ProtectionManager {
 		);
 	}
 
-	// sub-claim owner always has full access; everyone else uses the sub-claim bitfield
+	// the owner has full access; a per-player override is exact and outranks both the sub-claim's
+	// member bits and the team; otherwise teammates use the sub-claim's bits and outsiders are denied
 	private static Result resolveSubClaimPermission(Player player, Permission permission, SubClaim subClaim) {
 		if (player.getUUID().equals(subClaim.ownerUuid())) return Result.ALLOW;
-		return permission.hasPermission(subClaim.permissions()) ? Result.ALLOW : Result.DENY;
-	}
-
-	/** Checks whether a Create fake player may do {@code permission} in {@code subClaim}; returns ALLOW/DENY. */
-	private static Result resolveSubClaimFakePlayer(Player player, Level level, Permission permission, SubClaim subClaim) {
-		if (resolveFakePlayer(player, level, subClaim.teamId()) == Result.DENY) return Result.DENY;
+		Long override = database().getSubClaimPlayerPermission(subClaim.id(), player.getUUID());
+		if (override != null) return permission.hasPermission(override) ? Result.ALLOW : Result.DENY;
+		Team team = database().getPlayerTeam(player);
+		if (team == null || !team.getId().equals(subClaim.teamId())) return Result.DENY;
 		return permission.hasPermission(subClaim.permissions()) ? Result.ALLOW : Result.DENY;
 	}
 
@@ -435,12 +437,25 @@ public class ProtectionManager {
 	 * Individual overrides take priority over role-based permissions.
 	 */
 	private static Result resolvePermission(Player player, Permission permission, Team team) {
+		return resolvePermission(player, permission, team, null, null);
+	}
+
+	// Same as above, but also lets a capitol block's mayor use the team's scoped mayor role inside the chunks that block controls.
+	private static Result resolvePermission(Player player, Permission permission, Team team,
+										   @Nullable ChunkPos pos, @Nullable Level level) {
 		// TODO: ally team permission check goes here
 
 		long perms = database().getPlayerPermission(player, team);
 		Long individual = database().getIndividualPermissions(player, team);
 		if (individual != null) perms = perms | individual;
-		return permission.hasPermission(perms) ? Result.ALLOW : Result.DENY;
+		if (permission.hasPermission(perms)) return Result.ALLOW;
+
+		if (pos != null && level != null && database().getMayorBlockAt(player.getUUID(), pos, level, team) != null) {
+			TeamRole mayorRole = database().getMayorRole(team);
+			if (mayorRole != null && permission.hasPermission(mayorRole.permissions() & RoleRules.MAYOR_ALLOWED_MASK))
+				return Result.ALLOW;
+		}
+		return Result.DENY;
 	}
 
 	/**

@@ -24,7 +24,15 @@ public interface Interactable {
 		if (isHidden()) return null;
 		return this;
 	}
+	// A secondary (right) click on the interactable; most ignore it.
+	default void rightClickStart(int x, int y) {
+		if (isHidden()) return;
+	}
 	default void clickRelease(int x, int y) {
+		if (isHidden()) return;
+	}
+	// A left button held after a press here moved to (x, y); only widgets that track a drag need it
+	default void drag(int x, int y) {
 		if (isHidden()) return;
 	}
 	default void hovered(int x, int y) {
@@ -36,8 +44,35 @@ public interface Interactable {
 	default void input(int keyCode, int scanCode, int modifiers) {
 		if (isHidden()) return;
 	}
+	default void charTyped(char character, int modifiers) {
+		if (isHidden()) return;
+	}
 	default void scroll() {
 		if (isHidden()) return;
+	}
+
+	// What the screen shows next to the cursor while the mouse rests here, or null for nothing.
+	default @Nullable Component tooltip() {
+		return null;
+	}
+
+	// Whether Tab can land on this, for screens that turn keyboard navigation on
+	default boolean focusable() {
+		return false;
+	}
+
+	// What a screen reader is told while this has focus
+	default @Nullable Component narration() {
+		return tooltip();
+	}
+
+	// Presses this from the keyboard: the same press and release a click at its middle would make
+	default void activate() {
+		BoundingBox box = getBoundingBox();
+		int x = (box.startX + box.endX) / 2;
+		int y = (box.startY + box.endY) / 2;
+		clickStart(x, y);
+		clickRelease(x, y);
 	}
 
 	void hide();
@@ -204,10 +239,25 @@ public interface Interactable {
 		}
 
 		@Override
+		public void rightClickStart(int x, int y) {
+			if (isHidden()) return;
+			for (Interactable interactable : getInteractableList()) {
+				if (!interactable.getBoundingBox().isPositionInside(x, y)) continue;
+				interactable.rightClickStart(x, y);
+			}
+		}
+
+		@Override
 		public void clickRelease(int x, int y) {
 			if (lastClick == null) return;
 			lastClick.clickRelease(x, y);
 			lastClick = null;
+		}
+
+		@Override
+		public void drag(int x, int y) {
+			if (lastClick == null) return;
+			lastClick.drag(x, y);
 		}
 
 		Interactable lastHover;
@@ -233,6 +283,12 @@ public interface Interactable {
 		public void input(int keyCode, int scanCode, int modifiers) {
 			Interactable.super.input(keyCode, scanCode, modifiers);
 			getInteractableList().forEach(interactable -> interactable.input(keyCode, scanCode, modifiers));
+		}
+
+		@Override
+		public void charTyped(char character, int modifiers) {
+			Interactable.super.charTyped(character, modifiers);
+			getInteractableList().forEach(interactable -> interactable.charTyped(character, modifiers));
 		}
 
 		@Override
