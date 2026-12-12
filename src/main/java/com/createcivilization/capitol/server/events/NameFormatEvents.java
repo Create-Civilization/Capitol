@@ -6,6 +6,7 @@ import com.createcivilization.capitol.common.data.Team;
 import com.createcivilization.capitol.common.data.TeamRole;
 import com.createcivilization.capitol.common.managers.DatabaseManager;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.TextColor;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -49,9 +50,29 @@ public class NameFormatEvents {
 		return Component.literal(team.getTag()).withStyle(style -> style.withColor(TextColor.fromRgb(rgb)));
 	}
 
-	// %t -> tag, %p -> player name, keeping each component's own styling
+	// splices the tag and name into the pattern at %t and %p; everything else stays literal (%% = literal %)
 	private static Component format(String pattern, Component tag, Component name) {
-		String key = pattern.replace("%t", "%1$s").replace("%p", "%2$s");
-		return Component.translatable(key, tag, name);
+		MutableComponent out = Component.empty();
+		StringBuilder literal = new StringBuilder();
+		for (int i = 0; i < pattern.length(); i++) {
+			char c = pattern.charAt(i);
+			if (c == '%' && i + 1 < pattern.length()) {
+				char next = pattern.charAt(i + 1);
+				if (next == 't' || next == 'p' || next == '%') {
+					if (!literal.isEmpty()) {
+						out.append(Component.literal(literal.toString()));
+						literal.setLength(0);
+					}
+					if (next == 't') out.append(tag);
+					else if (next == 'p') out.append(name);
+					else literal.append('%');
+					i++;
+					continue;
+				}
+			}
+			literal.append(c);
+		}
+		if (!literal.isEmpty()) out.append(Component.literal(literal.toString()));
+		return out;
 	}
 }
