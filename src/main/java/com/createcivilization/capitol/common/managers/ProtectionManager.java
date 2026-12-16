@@ -46,6 +46,10 @@ public class ProtectionManager {
 	private static ResourceMatcher blockPlaceExceptions = ResourceMatcher.fromConfigList(CapitolConfig.BLOCK_PLACE_EXCEPTIONS.getDefault());
 	private static ResourceMatcher blockInteractExceptions = ResourceMatcher.fromConfigList(CapitolConfig.BLOCK_INTERACTION_EXCEPTIONS.getDefault());
 	private static ResourceMatcher itemUseExceptions = ResourceMatcher.fromConfigList(CapitolConfig.ITEM_USE_EXCEPTIONS.getDefault());
+	private static ResourceMatcher openContainerExceptions = ResourceMatcher.fromConfigList(CapitolConfig.OPEN_CONTAINER_EXCEPTIONS.getDefault());
+	private static ResourceMatcher redstoneExceptions = ResourceMatcher.fromConfigList(CapitolConfig.REDSTONE_EXCEPTIONS.getDefault());
+	private static ResourceMatcher entityInteractExceptions = ResourceMatcher.fromConfigList(CapitolConfig.ENTITY_INTERACT_EXCEPTIONS.getDefault());
+	private static ResourceMatcher anyActionExceptions = ResourceMatcher.fromConfigList(CapitolConfig.ANY_ACTION_EXCEPTIONS.getDefault());
 	private static ResourceMatcher entitiesAllowedToGrief = ResourceMatcher.fromConfigList(CapitolConfig.ENTITIES_ALLOWED_TO_GRIEF.getDefault());
 	private static ResourceMatcher protectedEntities = ResourceMatcher.fromConfigList(CapitolConfig.PROTECTED_ENTITIES.getDefault());
 	private static Set<String> teamConfigurableKeys = new HashSet<>(CapitolConfig.TEAM_CONFIGURABLE_PROTECTIONS.getDefault());
@@ -58,6 +62,10 @@ public class ProtectionManager {
 		blockPlaceExceptions = ResourceMatcher.fromConfigList(CapitolConfig.BLOCK_PLACE_EXCEPTIONS.get());
 		blockInteractExceptions = ResourceMatcher.fromConfigList(CapitolConfig.BLOCK_INTERACTION_EXCEPTIONS.get());
 		itemUseExceptions = ResourceMatcher.fromConfigList(CapitolConfig.ITEM_USE_EXCEPTIONS.get());
+		openContainerExceptions = ResourceMatcher.fromConfigList(CapitolConfig.OPEN_CONTAINER_EXCEPTIONS.get());
+		redstoneExceptions = ResourceMatcher.fromConfigList(CapitolConfig.REDSTONE_EXCEPTIONS.get());
+		entityInteractExceptions = ResourceMatcher.fromConfigList(CapitolConfig.ENTITY_INTERACT_EXCEPTIONS.get());
+		anyActionExceptions = ResourceMatcher.fromConfigList(CapitolConfig.ANY_ACTION_EXCEPTIONS.get());
 		entitiesAllowedToGrief = ResourceMatcher.fromConfigList(CapitolConfig.ENTITIES_ALLOWED_TO_GRIEF.get());
 		protectedEntities = ResourceMatcher.fromConfigList(CapitolConfig.PROTECTED_ENTITIES.get());
 		teamConfigurableKeys = new HashSet<>(CapitolConfig.TEAM_CONFIGURABLE_PROTECTIONS.get());
@@ -89,6 +97,7 @@ public class ProtectionManager {
 
 		if (player instanceof FakePlayer) return resolveFakePlayer(player, level, team);
 
+		if (anyActionExceptions.matchesBlock(block)) return Result.ALLOW;
 		if (exceptions != null && exceptions.matchesBlock(block)) return Result.ALLOW;
 
 		return resolvePermission(player, permission, team, chunkPos, level);
@@ -104,6 +113,7 @@ public class ProtectionManager {
 
 		Team team = database().getSubLevelOwner(subLevelAccess.getUniqueId());
 		if(team == null) return Result.PASS;
+		if(anyActionExceptions.matchesBlock(block)) return Result.ALLOW;
 		if(exceptions != null && exceptions.matchesBlock(block)) return Result.ALLOW;
 
 		Vector3dc subLevelPosition = subLevelAccess.logicalPose().position();
@@ -154,22 +164,22 @@ public class ProtectionManager {
 
 	/** Checks whether {@code player} can open a container at the real-world position {@code pos}. */
 	public static Result checkContainerOpen(Player player, Block block, Level level, BlockPos pos) {
-		return checkBlockAction(player, block, Permission.OPEN_CONTAINERS, level, pos, blockInteractExceptions);
+		return checkBlockAction(player, block, Permission.OPEN_CONTAINERS, level, pos, openContainerExceptions);
 	}
 
 	/** Checks whether {@code player} can open a container inside {@code subLevel}. */
 	public static Result checkContainerOpen(Player player, Block block, SubLevelAccess subLevel){
-		return checkSublevelBlockAction(player, block, Permission.OPEN_CONTAINERS, subLevel, blockInteractExceptions);
+		return checkSublevelBlockAction(player, block, Permission.OPEN_CONTAINERS, subLevel, openContainerExceptions);
 	}
 
 	/** Checks whether {@code player} can trigger redstone at the real-world position {@code pos}. */
 	public static Result checkRedstoneInteract(Player player, Block block, Level level, BlockPos pos) {
-		return checkBlockAction(player, block, Permission.INTERACT_REDSTONE, level, pos, blockInteractExceptions);
+		return checkBlockAction(player, block, Permission.INTERACT_REDSTONE, level, pos, redstoneExceptions);
 	}
 
 	/** Checks whether {@code player} can trigger redstone inside {@code subLevel}. */
 	public static Result checkRedstoneInteract(Player player, Block block, SubLevelAccess subLevel){
-		return checkSublevelBlockAction(player, block, Permission.INTERACT_REDSTONE, subLevel, blockInteractExceptions);
+		return checkSublevelBlockAction(player, block, Permission.INTERACT_REDSTONE, subLevel, redstoneExceptions);
 	}
 
 	/** Checks whether {@code player} can use {@code item} in the real-world position {@code pos}. */
@@ -188,6 +198,8 @@ public class ProtectionManager {
 
 		if (player instanceof FakePlayer) return resolveFakePlayer(player, level, team);
 
+		// anyAction is keyed on the block at pos, not the item
+		if (anyActionExceptions.matchesBlock(level.getBlockState(pos).getBlock())) return Result.ALLOW;
 		if (itemUseExceptions.matchesItem(item)) return Result.ALLOW;
 
 		return resolvePermission(player, Permission.USE_ITEMS, team, chunkPos, level);
@@ -204,6 +216,7 @@ public class ProtectionManager {
 		if (subClaim != null) {
 			if (player instanceof FakePlayer) return resolveFakePlayer(player, level, subClaim.teamId());
 			if (!isEntityProtected(target)) return Result.ALLOW;
+			if (permission == Permission.INTERACT_ENTITIES && entityInteractExceptions.matchesEntity(target.getType())) return Result.ALLOW;
 			return resolveSubClaimPermission(player, permission, subClaim);
 		}
 
@@ -214,6 +227,7 @@ public class ProtectionManager {
 		if (player instanceof FakePlayer) return resolveFakePlayer(player, level, team);
 
 		if (!isEntityProtected(target)) return Result.ALLOW;
+		if (permission == Permission.INTERACT_ENTITIES && entityInteractExceptions.matchesEntity(target.getType())) return Result.ALLOW;
 
 		return resolvePermission(player, permission, team, chunkPos, level);
 	}

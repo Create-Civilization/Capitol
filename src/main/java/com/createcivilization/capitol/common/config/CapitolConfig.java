@@ -95,6 +95,10 @@ public class CapitolConfig {
 	public static final ModConfigSpec.ConfigValue<List<? extends String>> BLOCK_BREAK_EXCEPTIONS;
 	public static final ModConfigSpec.ConfigValue<List<? extends String>> BLOCK_PLACE_EXCEPTIONS;
 	public static final ModConfigSpec.ConfigValue<List<? extends String>> ITEM_USE_EXCEPTIONS;
+	public static final ModConfigSpec.ConfigValue<List<? extends String>> OPEN_CONTAINER_EXCEPTIONS;
+	public static final ModConfigSpec.ConfigValue<List<? extends String>> REDSTONE_EXCEPTIONS;
+	public static final ModConfigSpec.ConfigValue<List<? extends String>> ENTITY_INTERACT_EXCEPTIONS;
+	public static final ModConfigSpec.ConfigValue<List<? extends String>> ANY_ACTION_EXCEPTIONS;
 
 	public enum ListType {
 		ONLY,
@@ -351,6 +355,22 @@ public class CapitolConfig {
 		ITEM_USE_EXCEPTIONS = builder
 			.comment("Items anyone can use in claims.")
 			.defineListAllowEmpty("itemUseExceptions", List.of(), () -> "", o -> o instanceof String);
+
+		OPEN_CONTAINER_EXCEPTIONS = builder
+			.comment("Containers anyone can open in claims, regardless of team settings.")
+			.defineListAllowEmpty("openContainerExceptions", List.of(), () -> "", o -> o instanceof String);
+
+		REDSTONE_EXCEPTIONS = builder
+			.comment("Redstone components anyone can trigger in claims.")
+			.defineListAllowEmpty("redstoneExceptions", List.of(), () -> "", o -> o instanceof String);
+
+		ENTITY_INTERACT_EXCEPTIONS = builder
+			.comment("Entities anyone can interact with in claims (villagers, item frames, ...). Does not allow attacking them.")
+			.defineListAllowEmpty("entityInteractExceptions", List.of(), () -> "", o -> o instanceof String);
+
+		ANY_ACTION_EXCEPTIONS = builder
+			.comment("Blocks exempt from ALL actions (break + place + interact + use) at once.")
+			.defineListAllowEmpty("anyActionExceptions", List.of(), () -> "", o -> o instanceof String);
 
 		builder.pop();
 
