@@ -6,63 +6,47 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
+import java.util.function.IntSupplier;
+
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
-// The chip that adds a role: the sub-tab row's plus, on the Roles page's own top line
-final class RolePlus implements Interactable {
+// A small "+" chip that lifts when hovered: the add-tab chip at the end of a corner-tab row, and the add-role chip.
+// Its box holds still while the chip itself lifts, so it never flickers under the mouse.
+final class PlusChip extends ManagerWidget {
 	final CapitolManagerMenu m;
+	final IntSupplier x, y;
+	final Component label;
+	final Runnable action;
 
-	RolePlus(CapitolManagerMenu m) {
+	PlusChip(CapitolManagerMenu m, IntSupplier x, IntSupplier y, String labelKey, Runnable action) {
 		this.m = m;
+		this.x = x;
+		this.y = y;
+		this.label = Component.translatable(labelKey);
+		this.action = action;
 	}
-
-	boolean hovered;
 
 	@Override
 	public int getX() {
-		return m.leftPos + PAGE_WIDTH - PAGE_INSET - PLUS_WIDTH;
+		return x.getAsInt();
 	}
 
 	@Override
 	public int getY() {
-		return m.topPos + ROLE_TOP - (hovered ? CAP_LIFT : 0);
-	}
-
-	@Override
-	public void setX(int x) {
-	}
-
-	@Override
-	public void setY(int y) {
-	}
-
-	@Override
-	public void hide() {
-	}
-
-	@Override
-	public void show() {
-	}
-
-	@Override
-	public boolean isHidden() {
-		return false;
+		return y.getAsInt() - (hovered ? CAP_LIFT : 0);
 	}
 
 	@Override
 	public BoundingBox getBoundingBox() {
-		int x = getX();
-		int y = m.topPos + ROLE_TOP;
-		return new BoundingBox(x, y - CAP_LIFT, x + PLUS_WIDTH, y + CAP_HEIGHT);
+		return new BoundingBox(getX(), y.getAsInt() - CAP_LIFT, getX() + PLUS_WIDTH, y.getAsInt() + CAP_HEIGHT);
 	}
 
 	@Override
 	public void render(GuiGraphics guiGraphics) {
 		int x = getX();
 		int y = getY();
-		guiGraphics.fill(x, y, x + PLUS_WIDTH, y + CAP_HEIGHT, SEARCH_EDGE);
-		guiGraphics.fill(x + 1, y + 1, x + PLUS_WIDTH - 1, y + CAP_HEIGHT - 1, SEARCH_FILL);
+		paperBox(guiGraphics, x, y, PLUS_WIDTH, CAP_HEIGHT, SEARCH_FILL);
+		// the plus itself: two ink bars crossing at the centre
 		int centreX = x + PLUS_WIDTH / 2;
 		int centreY = y + CAP_HEIGHT / 2;
 		guiGraphics.fill(centreX - 3, centreY, centreX + 4, centreY + 1, SEARCH_INK);
@@ -71,24 +55,19 @@ final class RolePlus implements Interactable {
 
 	@Override
 	public void hovered(int x, int y) {
-		hovered = true;
-	}
-
-	@Override
-	public void hoverLeave(int x, int y) {
-		hovered = false;
+		if (!m.modalOpen()) hovered = true;
 	}
 
 	@Override
 	public Interactable clickStart(int x, int y) {
 		if (m.modalOpen()) return null;
-		m.rolesSection.openRoleDialog();
+		action.run();
 		return this;
 	}
 
 	@Override
 	public @Nullable Component tooltip() {
-		return m.modalOpen() ? null : Component.translatable("screen.capitol.manager.roles.add");
+		return m.modalOpen() ? null : label;
 	}
 
 	@Override
@@ -98,6 +77,6 @@ final class RolePlus implements Interactable {
 
 	@Override
 	public @Nullable Component narration() {
-		return Component.translatable("screen.capitol.manager.roles.add");
+		return label;
 	}
 }

@@ -6,7 +6,6 @@ import net.minecraft.network.chat.Component;
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 import static com.createcivilization.capitol.client.gui.manager.ManagerText.*;
 import java.util.List;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // The panel's one modal: a title, at most one field, and its two buttons over a dimmed page
 final class DetailDialog extends ManagerDialog {

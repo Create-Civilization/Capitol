@@ -1,11 +1,5 @@
 package com.createcivilization.capitol.client.gui.manager;
 
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
-
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
-
-// scrolling
-
 // One list's window: how many of its rows are parked above what the page shows
 final class Scroll {
 

@@ -20,7 +20,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 final class RolesSection extends ManagerSection {
 
@@ -113,7 +112,8 @@ final class RolesSection extends ManagerSection {
 
 		S2CTeamDirectory.RoleRow role = openRole();
 		if (role == null) {
-			m.addInteractable(new RolePlus(m));
+			m.addInteractable(new PlusChip(m, () -> m.leftPos + PAGE_WIDTH - PAGE_INSET - PLUS_WIDTH,
+				() -> m.topPos + ROLE_TOP, "screen.capitol.manager.roles.add", this::openRoleDialog));
 			m.addList("roles", new Scrollbar(m, roleScroll, () -> m.directoryRoles().size(),
 				m.leftPos + ROLE_RIGHT + 1, m.topPos + ROLE_TOP,
 				m.topPos + PAGE_HEIGHT - PAGE_INSET, BAR_PITCH), m.rowLeft(), BAR_HEIGHT);

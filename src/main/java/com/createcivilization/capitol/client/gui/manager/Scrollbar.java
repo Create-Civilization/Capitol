@@ -6,10 +6,9 @@ import net.minecraft.client.gui.GuiGraphics;
 
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 import java.util.function.IntSupplier;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // A list's scroll bar: a recessed track with a thumb that rides it
-final class Scrollbar implements Interactable {
+final class Scrollbar extends ManagerWidget {
 	final CapitolManagerMenu m;
 
 	final Scroll scroll;
@@ -57,27 +56,6 @@ final class Scrollbar implements Interactable {
 	@Override
 	public int getY() {
 		return trackTop;
-	}
-
-	@Override
-	public void setX(int x) {
-	}
-
-	@Override
-	public void setY(int y) {
-	}
-
-	@Override
-	public void hide() {
-	}
-
-	@Override
-	public void show() {
-	}
-
-	@Override
-	public boolean isHidden() {
-		return false;
 	}
 
 	@Override

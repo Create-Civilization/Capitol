@@ -9,7 +9,6 @@ import com.createcivilization.capitol.client.networking.ClientManagerState;
 import com.createcivilization.capitol.client.networking.ClientMailCache;
 import com.createcivilization.capitol.client.networking.ClientSubClaimCache;
 import com.createcivilization.capitol.client.networking.ClientTeamDirectoryCache;
-import com.createcivilization.capitol.common.data.Permission;
 import com.createcivilization.capitol.common.data.SubClaimSummary;
 import com.createcivilization.capitol.common.data.TeamSubTab;
 import com.createcivilization.capitol.common.networking.packets.C2SCreateSubTab;
@@ -84,8 +83,6 @@ public class CapitolManagerMenu extends SmartScreen {
 	int rowLeft() {
 		return this.leftPos + ROW_LEFT;
 	}
-
-	//the screen
 
 	// The section the Manager GUI reopens on, kept as the section so hiding a ribbon can't pick the wrong one
 	static Section lastOpen = Section.TEAM;
@@ -224,8 +221,7 @@ public class CapitolManagerMenu extends SmartScreen {
 
 	// One ink-ringed paper chip with a centred label; a chip out of season is left pale
 	void drawDialogButton(GuiGraphics guiGraphics, int x, int y, int width, Component label, boolean live) {
-		guiGraphics.fill(x, y, x + width, y + BUTTON_HEIGHT, SEARCH_EDGE);
-		guiGraphics.fill(x + 1, y + 1, x + width - 1, y + BUTTON_HEIGHT - 1, live ? SEARCH_FILL : 0xFFE4D9BE);
+		paperBox(guiGraphics, x, y, width, BUTTON_HEIGHT, live ? SEARCH_FILL : PAPER_DIM);
 		guiGraphics.drawString(font, label, x + (width - font.width(label)) / 2,
 			y + (BUTTON_HEIGHT - font.lineHeight) / 2 + 1, live ? SEARCH_INK : MUTED_INK, false);
 	}
@@ -260,7 +256,8 @@ public class CapitolManagerMenu extends SmartScreen {
 	void addSubTabs() {
 		List<TeamSubTab> customs = subTabs();
 		List<Interactable> row = new ArrayList<>();
-		if (plusIndex() >= 0) row.add(new TabPlus(this, plusIndex()));
+		if (plusIndex() >= 0) row.add(new PlusChip(this, () -> rowLeft() + plusIndex() * CAP_STEP + PLUS_GAP,
+			() -> topPos + subTabY(), "screen.capitol.manager.subtab.add", this::openDialog));
 		for (int i = 0; i < customs.size(); i++) {
 			int index = 2 + i;
 			TeamSubTab tab = customs.get(i);
@@ -660,12 +657,15 @@ public class CapitolManagerMenu extends SmartScreen {
 	}
 
 	// The team's members in name order, before any page's own filter is applied
+	private final Cached<List<S2CTeamDirectory.MemberRow>> sortedMembers = new Cached<>();
+	private final Cached<List<SubClaimSummary>> shownSubClaims = new Cached<>();
+
 	List<S2CTeamDirectory.MemberRow> directoryMembers() {
 		S2CTeamDirectory directory = ClientTeamDirectoryCache.directory();
 		if (directory == null) return List.of();
-		return directory.members().stream()
+		return sortedMembers.get(() -> directory.members().stream()
 			.sorted(Comparator.comparing(member -> member.name().toLowerCase(Locale.ROOT)))
-			.toList();
+			.toList(), directory);
 	}
 
 	// the team's custom sub-tabs, in the server's order
@@ -696,6 +696,11 @@ public class CapitolManagerMenu extends SmartScreen {
 		if (openSubTab < 0) return List.of();
 		S2CSubClaimsPage page = ClientSubClaimCache.lastPage();
 		if (page == null) return List.of();
+		return shownSubClaims.get(() -> filterSubClaims(page), page, ClientTeamDirectoryCache.directory(),
+			openSubTab, searchField().getValue());
+	}
+
+	private List<SubClaimSummary> filterSubClaims(S2CSubClaimsPage page) {
 		List<SubClaimSummary> scoped = page.subClaims();
 		if (openSubTab == SUBTAB_MINE) {
 			UUID self = Minecraft.getInstance().player == null ? null : Minecraft.getInstance().player.getUUID();

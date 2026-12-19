@@ -125,6 +125,24 @@ public final class ManagerSheet {
 	// Pale ink for a row the viewer may read but not act on
 	public static final int MUTED_INK = 0xFF8A8578;
 
+	// The paper tints: a chip that is not ready, and one the mouse is resting on
+	public static final int PAPER_DIM = 0xFFE4D9BE;
+	public static final int PAPER_WARM = 0xFFFFF6DD;
+
+	// An ink-ringed box with a face of the given paper
+	public static void paperBox(GuiGraphics guiGraphics, int x, int y, int width, int height, int face) {
+		guiGraphics.fill(x, y, x + width, y + height, SEARCH_EDGE);
+		guiGraphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, face);
+	}
+
+	// A one-pixel ink frame just inside the box, leaving what is inside it alone
+	public static void inkFrame(GuiGraphics guiGraphics, int left, int top, int right, int bottom) {
+		guiGraphics.fill(left, top, right, top + 1, SEARCH_EDGE);
+		guiGraphics.fill(left, bottom - 1, right, bottom, SEARCH_EDGE);
+		guiGraphics.fill(left, top, left + 1, bottom, SEARCH_EDGE);
+		guiGraphics.fill(right - 1, top, right, bottom, SEARCH_EDGE);
+	}
+
 	// The green a picked box fills with, so a ticked row reads at a glance
 	public static final int TICK_GREEN = 0xFF4E9A3C;
 

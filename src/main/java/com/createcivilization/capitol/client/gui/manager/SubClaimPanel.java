@@ -26,7 +26,6 @@ import static com.createcivilization.capitol.client.gui.manager.ManagerText.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 final class SubClaimPanel extends ManagerSection {
 
@@ -421,10 +420,7 @@ final class SubClaimPanel extends ManagerSection {
 		int top = m.topPos + DETAIL_TOP - 2;
 		int bottom = m.topPos + PAGE_HEIGHT - PAGE_INSET;
 		// a thin ink frame, set wide enough to clear the panel's own row of tabs
-		guiGraphics.fill(left - 2, top, right, top + 1, SEARCH_EDGE);
-		guiGraphics.fill(left - 2, bottom - 1, right, bottom, SEARCH_EDGE);
-		guiGraphics.fill(left - 2, top, left - 1, bottom, SEARCH_EDGE);
-		guiGraphics.fill(right - 1, top, right, bottom, SEARCH_EDGE);
+		inkFrame(guiGraphics, left - 2, top, right, bottom);
 
 		if (!canViewOpenSubClaim()) {
 			renderGatedPanel(guiGraphics, left, right, top);

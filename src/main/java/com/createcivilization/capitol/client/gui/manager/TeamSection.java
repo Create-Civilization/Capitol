@@ -53,12 +53,16 @@ final class TeamSection extends ManagerSection {
 		m.rebuild();
 	}
 
+	private final Cached<List<S2CTeamDirectory.MemberRow>> filtered = new Cached<>();
+
 	// Everyone in the team, alphabetical and narrowed by whatever is typed in the search bar
 	List<S2CTeamDirectory.MemberRow> members() {
-		String query = m.searchField().getValue().trim().toLowerCase(Locale.ROOT);
-		return m.directoryMembers().stream()
-			.filter(member -> query.isEmpty() || member.name().toLowerCase(Locale.ROOT).contains(query))
-			.toList();
+		return filtered.get(() -> {
+			String query = m.searchField().getValue().trim().toLowerCase(Locale.ROOT);
+			return m.directoryMembers().stream()
+				.filter(member -> query.isEmpty() || member.name().toLowerCase(Locale.ROOT).contains(query))
+				.toList();
+		}, m.directoryMembers(), m.searchField().getValue());
 	}
 
 	// Only the member list has rows to draw; the other two tabs hold nothing yet and are left bare

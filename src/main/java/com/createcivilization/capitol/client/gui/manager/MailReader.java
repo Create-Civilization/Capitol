@@ -13,10 +13,9 @@ import static com.createcivilization.capitol.client.gui.manager.ManagerText.*;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // The reader: a parchment sheet over the list with the subject
-final class MailReader implements Interactable {
+final class MailReader extends ManagerWidget {
 	final CapitolManagerMenu m;
 
 	MailReader(CapitolManagerMenu m) {
@@ -31,27 +30,6 @@ final class MailReader implements Interactable {
 	@Override
 	public int getY() {
 		return m.topPos + MAIL_PANEL_TOP;
-	}
-
-	@Override
-	public void setX(int x) {
-	}
-
-	@Override
-	public void setY(int y) {
-	}
-
-	@Override
-	public void hide() {
-	}
-
-	@Override
-	public void show() {
-	}
-
-	@Override
-	public boolean isHidden() {
-		return false;
 	}
 
 	@Override
@@ -74,10 +52,7 @@ final class MailReader implements Interactable {
 		int top = m.topPos + MAIL_PANEL_TOP;
 		int bottom = m.topPos + MAIL_PANEL_BOTTOM;
 		guiGraphics.fill(left, top, right, bottom, SEARCH_FILL);
-		guiGraphics.fill(left, top, right, top + 1, SEARCH_EDGE);
-		guiGraphics.fill(left, bottom - 1, right, bottom, SEARCH_EDGE);
-		guiGraphics.fill(left, top, left + 1, bottom, SEARCH_EDGE);
-		guiGraphics.fill(right - 1, top, right, bottom, SEARCH_EDGE);
+		inkFrame(guiGraphics, left, top, right, bottom);
 
 		int textX = left + 5;
 		int lineY = top + 5;

@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 // The keyboard's way into a scrolling list. Tab lands on it, Up and Down walk the rows (scrolling as needed, and
 // handing focus on at either end), and Enter or Space presses the row like a click on it. It has no box of its own,
 // so the mouse never meets it; the row it sits on is drawn by the list itself through Scroll.shown.
-final class ListCursor implements Interactable {
+final class ListCursor extends ManagerWidget {
 
 	final CapitolManagerMenu m;
 	final String id;
@@ -106,26 +106,5 @@ final class ListCursor implements Interactable {
 	@Override
 	public int getY() {
 		return bar.trackTop;
-	}
-
-	@Override
-	public void setX(int x) {
-	}
-
-	@Override
-	public void setY(int y) {
-	}
-
-	@Override
-	public void hide() {
-	}
-
-	@Override
-	public void show() {
-	}
-
-	@Override
-	public boolean isHidden() {
-		return false;
 	}
 }

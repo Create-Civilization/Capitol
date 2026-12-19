@@ -8,12 +8,11 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // the corner sub-tabs
 
 // one sub tab, lifted while it is open or hovered
-final class CornerTab implements Interactable {
+final class CornerTab extends ManagerWidget {
 	final CapitolManagerMenu m;
 
 	final int index;
@@ -27,8 +26,6 @@ final class CornerTab implements Interactable {
 	final Runnable onClick;
 	@Nullable
 	final Runnable onRightClick;
-	boolean hovered;
-
 	CornerTab(CapitolManagerMenu m, int index, int originX, int y, int colour, Component label, boolean open, Runnable onClick,
 					  @Nullable Runnable onRightClick) {
 		this.m = m;
@@ -57,28 +54,7 @@ final class CornerTab implements Interactable {
 		return y;
 	}
 
-	@Override
-	public void setX(int x) {
-	}
-
-	@Override
-	public void setY(int y) {
-	}
-
 	// the row is rebuilt, never hidden, so there is no hidden state
-	@Override
-	public void hide() {
-	}
-
-	@Override
-	public void show() {
-	}
-
-	@Override
-	public boolean isHidden() {
-		return false;
-	}
-
 	// tabs overlap by 7px, so the box stops at the lap and no pixel answers for two
 	@Override
 	public BoundingBox getBoundingBox() {
@@ -99,11 +75,6 @@ final class CornerTab implements Interactable {
 	public void hovered(int x, int y) {
 		if (m.modalOpen()) return;
 		hovered = true;
-	}
-
-	@Override
-	public void hoverLeave(int x, int y) {
-		hovered = false;
 	}
 
 	@Override

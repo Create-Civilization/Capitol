@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 final class MailSection extends ManagerSection {
 
