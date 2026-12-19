@@ -114,9 +114,9 @@ final class RolesSection extends ManagerSection {
 		S2CTeamDirectory.RoleRow role = openRole();
 		if (role == null) {
 			m.addInteractable(new RolePlus(m));
-			m.addInteractable(new Scrollbar(m, roleScroll, () -> m.directoryRoles().size(),
+			m.addList("roles", new Scrollbar(m, roleScroll, () -> m.directoryRoles().size(),
 				m.leftPos + ROLE_RIGHT + 1, m.topPos + ROLE_TOP,
-				m.topPos + PAGE_HEIGHT - PAGE_INSET, BAR_PITCH));
+				m.topPos + PAGE_HEIGHT - PAGE_INSET, BAR_PITCH), m.rowLeft(), BAR_HEIGHT);
 			return;
 		}
 
@@ -127,9 +127,9 @@ final class RolesSection extends ManagerSection {
 			int addX = x + m.chipWidth("screen.capitol.manager.roles.back") + 3;
 			m.addInteractable(new PanelChip(m, addX, y, m.chipWidth("screen.capitol.manager.roles.add_players"),
 				"screen.capitol.manager.roles.add_players", this::applyRolePicks, () -> !rolePicks.isEmpty()));
-			m.addInteractable(new Scrollbar(m, rolePickScroll, () -> pickableMembers().size(),
+			m.addList("picks", new Scrollbar(m, rolePickScroll, () -> pickableMembers().size(),
 				m.leftPos + ROLE_RIGHT + 1, m.topPos + ROLE_PICK_Y,
-				m.topPos + PAGE_HEIGHT - PAGE_INSET, BAR_PITCH));
+				m.topPos + PAGE_HEIGHT - PAGE_INSET, BAR_PITCH), m.rowLeft(), BAR_HEIGHT);
 			return;
 		}
 
@@ -157,9 +157,9 @@ final class RolesSection extends ManagerSection {
 		if (custom) m.addInteractable(m.control(x, m.topPos + ROLE_BUTTON_Y,
 			"screen.capitol.manager.roles.members", this::openRolePicks));
 
-		m.addInteractable(new Scrollbar(m, rolePermScroll, () -> m.claimPanel.PERMISSIONS.size(),
+		m.addList("perms", new Scrollbar(m, rolePermScroll, () -> m.claimPanel.PERMISSIONS.size(),
 			m.leftPos + ROLE_RIGHT + 1, m.topPos + ROLE_TOGGLES_Y,
-			m.topPos + ROLE_TOGGLES_BOTTOM, TOGGLE_PITCH));
+			m.topPos + ROLE_TOGGLES_BOTTOM, TOGGLE_PITCH), m.leftPos + PAGE_INSET, TOGGLE_HEIGHT);
 	}
 
 	// The list's own row band, the picker's, and the switches' - the three the page can scroll
@@ -177,12 +177,8 @@ final class RolesSection extends ManagerSection {
 		if (mouseX < m.leftPos + PAGE_INSET || mouseX >= m.leftPos + ROLE_RIGHT) return -1;
 		if (mouseY < m.topPos + ROLE_TOGGLES_Y || mouseY >= m.topPos + ROLE_TOGGLES_BOTTOM) return -1;
 		int visible = m.visibleRows(ROLE_TOGGLES_Y, TOGGLE_PITCH, ROLE_TOGGLES_BOTTOM);
-		rolePermScroll.clamp(m.claimPanel.PERMISSIONS.size(), visible);
-		int y = m.topPos + ROLE_TOGGLES_Y;
-		for (int i = 0; i < visible && rolePermScroll.offset + i < m.claimPanel.PERMISSIONS.size(); i++, y += TOGGLE_PITCH) {
-			if (mouseY >= y && mouseY < y + TOGGLE_HEIGHT) return rolePermScroll.offset + i;
-		}
-		return -1;
+		return RowList.hit(rolePermScroll, m.claimPanel.PERMISSIONS.size(), visible, m.topPos + ROLE_TOGGLES_Y,
+			TOGGLE_PITCH, TOGGLE_HEIGHT, mouseY);
 	}
 
 	// The wheel's list on m page: its roles, the picker's members, or the open role's switches
@@ -336,14 +332,14 @@ final class RolesSection extends ManagerSection {
 	void renderRoles(GuiGraphics guiGraphics, int mouseX, int mouseY) {
 		S2CTeamDirectory.RoleRow role = openRole();
 		if (role == null) {
-			renderRoleList(guiGraphics, roleListRowAt(mouseX, mouseY));
+			renderRoleList(guiGraphics, roleScroll.shown(roleListRowAt(mouseX, mouseY)));
 			return;
 		}
 		if (rolePicking) {
-			renderRolePicks(guiGraphics, rolePickRowAt(mouseX, mouseY));
+			renderRolePicks(guiGraphics, rolePickScroll.shown(rolePickRowAt(mouseX, mouseY)));
 			return;
 		}
-		renderRoleDetail(guiGraphics, role, roleToggleRowAt(mouseX, mouseY));
+		renderRoleDetail(guiGraphics, role, rolePermScroll.shown(roleToggleRowAt(mouseX, mouseY)));
 	}
 
 	// The team's roles, each with its rank, its own colour and how many members hold it
@@ -356,13 +352,10 @@ final class RolesSection extends ManagerSection {
 			m.mailSection.mailNote(guiGraphics, "screen.capitol.manager.roles.empty", ROLE_TOP);
 			return;
 		}
-		int y = m.topPos + ROLE_TOP;
-		for (int i = 0; i < visible && roleScroll.offset + i < rows.size(); i++, y += BAR_PITCH) {
-			int index = roleScroll.offset + i;
-			S2CTeamDirectory.RoleRow role = rows.get(index);
+		RowList.visit(roleScroll, rows.size(), visible, m.topPos + ROLE_TOP, BAR_PITCH, (index, y) -> {
 			rowBlit(guiGraphics, x, y, index == hovered, Section.ROLES.colour());
-			renderRoleRow(guiGraphics, role, index + 1, x, y);
-		}
+			renderRoleRow(guiGraphics, rows.get(index), index + 1, x, y);
+		});
 	}
 
 	// One role of the list: its rank, a chip of its own colour, its name and its member count
@@ -391,14 +384,12 @@ final class RolesSection extends ManagerSection {
 			m.mailSection.mailNote(guiGraphics, "screen.capitol.manager.roles.no_members", ROLE_PICK_Y);
 			return;
 		}
-		int y = m.topPos + ROLE_PICK_Y;
-		for (int i = 0; i < visible && rolePickScroll.offset + i < rows.size(); i++, y += BAR_PITCH) {
-			int index = rolePickScroll.offset + i;
+		RowList.visit(rolePickScroll, rows.size(), visible, m.topPos + ROLE_PICK_Y, BAR_PITCH, (index, y) -> {
 			S2CTeamDirectory.MemberRow member = rows.get(index);
 			rowBlit(guiGraphics, x, y, index == hovered, Section.ROLES.colour());
 			m.mailSection.renderMailTick(guiGraphics, x + 4, y, rolePicks.contains(member.uuid()));
 			m.mailSection.renderMailMember(guiGraphics, member, x, y);
-		}
+		});
 	}
 
 	// The open role: its title and rank, its name field, its colours, then all of its switches
@@ -422,11 +413,8 @@ final class RolesSection extends ManagerSection {
 		boolean editable = roleEditable(role);
 		int visible = m.visibleRows(ROLE_TOGGLES_Y, TOGGLE_PITCH, ROLE_TOGGLES_BOTTOM);
 		rolePermScroll.clamp(m.claimPanel.PERMISSIONS.size(), visible);
-		int y = m.topPos + ROLE_TOGGLES_Y;
-		for (int i = 0; i < visible && rolePermScroll.offset + i < m.claimPanel.PERMISSIONS.size(); i++, y += TOGGLE_PITCH) {
-			int index = rolePermScroll.offset + i;
-			m.claimPanel.renderToggleRow(guiGraphics, m.claimPanel.PERMISSIONS.get(index), role.permissions(), editable,
-				index == hovered, y, left, right);
-		}
+		RowList.visit(rolePermScroll, m.claimPanel.PERMISSIONS.size(), visible, m.topPos + ROLE_TOGGLES_Y, TOGGLE_PITCH,
+			(index, y) -> m.claimPanel.renderToggleRow(guiGraphics, m.claimPanel.PERMISSIONS.get(index), role.permissions(),
+				editable, index == hovered, y, left, right));
 	}
 }

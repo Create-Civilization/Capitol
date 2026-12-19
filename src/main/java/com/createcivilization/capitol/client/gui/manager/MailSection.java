@@ -105,7 +105,7 @@ final class MailSection extends ManagerSection {
 		if (!kinds.contains(mailKind)) mailKind = kinds.getFirst();
 		addMailKindTabs(kinds);
 		if (mailKind == MailTargetKind.MEMBERS || mailKind == MailTargetKind.ROLES) {
-			m.addInteractable(mailTargetBar());
+			m.addList("mail", mailTargetBar(), m.rowLeft(), BAR_HEIGHT);
 		} else if (mailKind == MailTargetKind.EXTERNAL) {
 			m.addField(mailTeam);
 		}
@@ -386,11 +386,7 @@ final class MailSection extends ManagerSection {
 		int total = mailTargetCount();
 		if (total == 0) return;
 		int x = m.rowLeft();
-		int y = m.topPos + MAIL_TARGET_Y;
-		int visible = mailTargetRows();
-		mailTargetScroll.clamp(total, visible);
-		for (int i = 0; i < visible && mailTargetScroll.offset + i < total; i++, y += BAR_PITCH) {
-			int index = mailTargetScroll.offset + i;
+		RowList.visit(mailTargetScroll, total, mailTargetRows(), m.topPos + MAIL_TARGET_Y, BAR_PITCH, (index, y) -> {
 			rowBlit(guiGraphics, x, y, index == hovered, Section.MAIL.colour());
 			if (mailKind == MailTargetKind.MEMBERS) {
 				S2CTeamDirectory.MemberRow member = mailMembers().get(index);
@@ -402,7 +398,7 @@ final class MailSection extends ManagerSection {
 				renderMailTick(guiGraphics, x + 4, y, mailRoleIds.contains(role.id()));
 				renderMailRole(guiGraphics, role, x, y);
 			}
-		}
+		});
 	}
 
 	// A member target: the face the team list uses, then the name, with room left for the tick

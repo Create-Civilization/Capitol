@@ -35,6 +35,12 @@ public abstract class SmartScreen extends Screen {
 		interactableList.add(interactable);
 	}
 
+	// How much smaller than the screen's GUI scale the page is drawn; 1 draws it as is. The screen that
+	// returns less than 1 scales its own drawing, and mouse positions it is handed are mapped back here.
+	protected float uiScale() {
+		return 1f;
+	}
+
 	protected Asset.Blit getBackgroundBlit() {
 		return null;
 	}
@@ -69,11 +75,21 @@ public abstract class SmartScreen extends Screen {
 		return true;
 	}
 
+	public boolean isFocusedItem(Interactable interactable) {
+		return focused == interactable;
+	}
+
+	// Puts keyboard focus on an item the screen holds
+	public void focusItem(Interactable interactable) {
+		if (interactableList.contains(interactable)) focused = interactable;
+	}
+
 	private List<Interactable> focusOrder() {
 		return interactableList.stream().filter(i -> i.focusable() && !i.isHidden()).toList();
 	}
 
 	private boolean navigate(int keyCode, int modifiers) {
+		if (focused != null && lastClick == null && interactableList.contains(focused) && focused.keyFocused(keyCode, modifiers)) return true;
 		boolean tab = keyCode == GLFW.GLFW_KEY_TAB;
 		boolean forward = keyCode == GLFW.GLFW_KEY_RIGHT || keyCode == GLFW.GLFW_KEY_DOWN;
 		boolean backward = keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_UP;
@@ -128,7 +144,7 @@ public abstract class SmartScreen extends Screen {
 
 		if (focused != null) {
 			if (!interactableList.contains(focused) || focused.isHidden()) focused = null;
-			else {
+			else if (focused.outlined()) {
 				BoundingBox box = focused.getBoundingBox();
 				guiGraphics.renderOutline(box.startX - 1, box.startY - 1, box.endX - box.startX + 2, box.endY - box.startY + 2, 0xFFFFFFFF);
 			}
@@ -143,6 +159,8 @@ public abstract class SmartScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		mouseX /= uiScale();
+		mouseY /= uiScale();
 		Interactable currentClick = null;
 		if (button == 0) {
 			// a click can rebuild the list under (a ribbon swaps the page it shows)
@@ -165,6 +183,8 @@ public abstract class SmartScreen extends Screen {
 
 	@Override
 	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		mouseX /= uiScale();
+		mouseY /= uiScale();
 		if (button == 0 && lastClick != null) {
 			lastClick.clickRelease((int) mouseX, (int) mouseY);
 		}
@@ -173,6 +193,8 @@ public abstract class SmartScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+		mouseX /= uiScale();
+		mouseY /= uiScale();
 		// a held press keeps its own widget, so a bar can follow the cursor it was grabbed by
 		if (button == 0 && lastClick != null) lastClick.drag((int) mouseX, (int) mouseY);
 		return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
@@ -194,6 +216,8 @@ public abstract class SmartScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		mouseX /= uiScale();
+		mouseY /= uiScale();
 		for (Interactable interactable : interactableList) {
 			if (interactable.getBoundingBox().isPositionInside((int) mouseX, (int) mouseY)) interactable.scroll();
 		}

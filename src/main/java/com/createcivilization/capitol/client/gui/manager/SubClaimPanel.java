@@ -100,9 +100,10 @@ final class SubClaimPanel extends ManagerSection {
 		}
 
 		// the bar draws itself only when the tab's rows outgrow the panel, so it is always handed over
-		m.addInteractable(new Scrollbar(m, detailScroll, this::detailRowCount,
+		m.addList("panel", new Scrollbar(m, detailScroll, this::detailRowCount,
 			m.leftPos + DETAIL_RIGHT - SCROLLBAR_WIDTH - 1,
-			m.topPos + detailListY(), m.topPos + PAGE_HEIGHT - PAGE_INSET, detailPitch()));
+			m.topPos + detailListY(), m.topPos + PAGE_HEIGHT - PAGE_INSET, detailPitch()),
+			m.leftPos + DETAIL_LEFT + 1, detailRowHeight());
 	}
 
 	// Whether the viewer may read the open sub-claim's details at all
@@ -351,7 +352,7 @@ final class SubClaimPanel extends ManagerSection {
 			return detailPlayer == null ? detailPlayers().size() : PERMISSIONS.size();
 		}
 		if (detailTab == DETAIL_TAB_OTHER && otherStep == OTHER_TRANSFER)
-			return canManageOpenSubClaim() ? m.members().size() : 0;
+			return canManageOpenSubClaim() ? m.teamSection.members().size() : 0;
 		return 0;
 	}
 
@@ -388,12 +389,7 @@ final class SubClaimPanel extends ManagerSection {
 		int height = detailRowHeight();
 		if (total == 0 || !overPanelList((int) mouseX, (int) mouseY)) return -1;
 		int visible = m.visibleRows(detailListY(), pitch);
-		detailScroll.clamp(total, visible);
-		int y = m.topPos + detailListY();
-		for (int i = 0; i < visible && detailScroll.offset + i < total; i++, y += pitch) {
-			if (mouseY >= y && mouseY < y + height) return detailScroll.offset + i;
-		}
-		return -1;
+		return RowList.hit(detailScroll, total, visible, m.topPos + detailListY(), pitch, height, mouseY);
 	}
 
 	// Whether the panel's open tab lists switches, which are drawn at their own tighter pitch
@@ -492,17 +488,13 @@ final class SubClaimPanel extends ManagerSection {
 		Long bits = toggleBits();
 		List<SubClaimPlayerPermission> players = toggles || detailTab != DETAIL_TAB_PLAYERS ? List.of() : detailPlayers();
 		List<S2CTeamDirectory.MemberRow> team = detailTab == DETAIL_TAB_OTHER && canManageOpenSubClaim()
-			? m.members() : List.of();
+			? m.teamSection.members() : List.of();
 		int left = m.leftPos + DETAIL_LEFT + 1;
 		int right = m.leftPos + DETAIL_RIGHT - SCROLLBAR_WIDTH - 3;
 		int pitch = detailPitch();
-		int hovered = panelRowAt(mouseX, mouseY);
+		int hovered = detailScroll.shown(panelRowAt(mouseX, mouseY));
 		int visible = m.visibleRows(detailListY(), pitch);
-		detailScroll.clamp(total, visible);
-		int y = m.topPos + detailListY();
-
-		for (int i = 0; i < visible && detailScroll.offset + i < total; i++, y += pitch) {
-			int index = detailScroll.offset + i;
+		RowList.visit(detailScroll, total, visible, m.topPos + detailListY(), pitch, (index, y) -> {
 			boolean hover = index == hovered;
 			if (toggles) {
 				renderToggleRow(guiGraphics, PERMISSIONS.get(index), bits == null ? 0L : bits, editable, hover, y, left, right);
@@ -513,7 +505,7 @@ final class SubClaimPanel extends ManagerSection {
 				S2CTeamDirectory.MemberRow member = team.get(index);
 				renderPanelRow(guiGraphics, member.uuid(), member.name(), hover, y, left, right - left);
 			}
-		}
+		});
 	}
 
 	// One switch row: the permission's name, and the switch at the row's end that reads red or green

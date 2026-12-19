@@ -42,6 +42,7 @@
 	"screen.capitol.manager.subtab.mine":              "My Sub-Claims",
 	"screen.capitol.manager.subtab.add":               "New sub-tab",
 	"screen.capitol.manager.subtab.empty":             "No sub-claims to show",
+	"screen.capitol.manager.list.row":                 "Row %s of %s",
 	"screen.capitol.manager.subtab.dialog.title":      "New Sub-Tab",
 	"screen.capitol.manager.subtab.dialog.name":       "Name...",
 	"screen.capitol.manager.subtab.dialog.colour":     "Colour",
