@@ -29,6 +29,12 @@ abstract class ManagerWidget implements Interactable {
 		return false;
 	}
 
+	// most of the Manager's widgets are buttons; the bar and the fields are not
+	@Override
+	public boolean focusable() {
+		return true;
+	}
+
 	@Override
 	public void hovered(int x, int y) {
 		hovered = true;

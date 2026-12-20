@@ -90,4 +90,10 @@ final class MailReader extends ManagerWidget {
 			guiGraphics.drawString(font(), lines.get(m.mailSection.mailBodyScroll.offset + i), textX, y, SEARCH_INK, false);
 		}
 	}
+
+	// a reading pane, not a button
+	@Override
+	public boolean focusable() {
+		return false;
+	}
 }

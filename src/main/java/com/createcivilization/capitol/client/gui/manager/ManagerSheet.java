@@ -56,7 +56,7 @@ public final class ManagerSheet {
 	public static final Asset.Blit PAGE = SHEET.blit(1, 1, PAGE_WIDTH, PAGE_HEIGHT);
 
 	//The page's own border lines sit 2px in, so content starts just inside them.
-	public static final int PAGE_INSET = art("PAGE_INSET", 5);
+	public static final int PAGE_INSET = 5;
 
 	// Where a page's content starts: just under the open ribbon; and where it starts under a row of corner tabs
 
@@ -81,14 +81,14 @@ public final class ManagerSheet {
 	public static final int SMALL_H = art("SMALL_H", 31);
 	public static final int LARGE_V = art("LARGE_V", 1);
 	public static final int LARGE_H = art("LARGE_H", 73);
-	public static final int RIBBON_PITCH = art("RIBBON_PITCH", 22);
+	public static final int RIBBON_PITCH = 22;
 
 	/**
 	 * This is how far (when player's mouse hovers over a ribbon) it extends. 
 	 * The art is not re-cut: the same blit is drawn 3px longer from there, so a
 	 * hanging ribbon grows downward and a horizontal one grows to the right.
 	 */
-	public static final int HOVER_DROP = art("HOVER_DROP", 3);
+	public static final int HOVER_DROP = 3;
 
 	// Where a page's content starts: just under the open ribbon, and under a row of corner tabs after that.
 	public static final int PAGE_TOP = LARGE_H + 7;
@@ -105,10 +105,10 @@ public final class ManagerSheet {
 
 	//horizontal ribbons
 
-	public static final int FACE = art("FACE", 8);
-	public static final int ROW_GAP = art("ROW_GAP", 4);
+	public static final int FACE = 8;
+	public static final int ROW_GAP = 4;
 	public static final int BAR_WIDTH = art("BAR_WIDTH", 65); // The horizontal ribbon art is cut, so that the forked bit is to its right.
-	public static final int ROW_WIDTH = art("ROW_WIDTH", 105); 	//How wide a horizontal ribbon is, drawn stretched to this width.
+	public static final int ROW_WIDTH = 105; 	//How wide a horizontal ribbon is, drawn stretched to this width.
 	public static final int ROW_LEFT = -1; // how far the horizontal ribbons should start from the left of the page.
 
 	// search field colour customisation
@@ -173,8 +173,8 @@ public final class ManagerSheet {
 	public static final int CAP_WIDTH = art("CAP_WIDTH", 29);
 	public static final int CAP_HEIGHT = art("CAP_HEIGHT", 13);
 	public static final int TAB_ROW_BOTTOM = PAGE_TOP + CAP_HEIGHT + ROW_GAP;
-	public static final int CAP_STEP = art("CAP_STEP", 22);		// How far apart two tabs start.
-	public static final int CAP_LIFT = art("CAP_LIFT", 3);		// How far an open tab extends
+	public static final int CAP_STEP = 22;		// How far apart two tabs start.
+	public static final int CAP_LIFT = 3;		// How far an open tab extends
 	// The Sub-claim section's two default tabs, black for team's and gold for your own.
 	public static final int SUBTAB_ALL = 0;
 	public static final int SUBTAB_MINE = 1;
@@ -193,7 +193,7 @@ public final class ManagerSheet {
 	// the open sub-claim's detail panel
 
 	// Where the panel starts, measured from the page's left edge
-	public static final int DETAIL_LEFT = art("DETAIL_LEFT", 18);
+	public static final int DETAIL_LEFT = 18;
 	public static final int DETAIL_RIGHT = PAGE_WIDTH - 7;
 
 	// The tip a tucked row is cut back to
@@ -206,11 +206,11 @@ public final class ManagerSheet {
 	public static final int DETAIL_LIST_Y = DETAIL_TABS_Y + CAP_HEIGHT + ROW_GAP + 1;
 
 	// One toggle row: its height, and the gap that separates it from the next
-	public static final int TOGGLE_HEIGHT = art("TOGGLE_HEIGHT", 11);
-	public static final int TOGGLE_PITCH = art("TOGGLE_PITCH", 13);
+	public static final int TOGGLE_HEIGHT = 11;
+	public static final int TOGGLE_PITCH = 13;
 
 	// The line of controls a tab can carry above its rows: one chip tall, just under its tab row
-	public static final int CONTROL_HEIGHT = art("CONTROL_HEIGHT", 14);
+	public static final int CONTROL_HEIGHT = 14;
 	public static final int CONTROL_Y = DETAIL_TABS_Y + CAP_HEIGHT + 1;
 
 	// The caps the panel's prompts type under, matched to the ones the server re-checks
@@ -245,7 +245,7 @@ public final class ManagerSheet {
 	public static final int PROMPT_BOTTOM_PAD = 8;
 
 	// The scroll bar: a recessed track at the list's right edge and the thumb that rides it
-	public static final int SCROLLBAR_WIDTH = art("SCROLLBAR_WIDTH", 3);
+	public static final int SCROLLBAR_WIDTH = 3;
 
 	// The panel's own three tabs, all in the sheet's yellow, none of them editable
 	public static final int DETAIL_TAB_PERMISSIONS = 0;
@@ -269,7 +269,7 @@ public final class ManagerSheet {
 	public static final int DIALOG_TOP = 62;		// Just above centre, so its a page of its own laid over the manager
 	public static final int DIALOG_HEIGHT_EDIT = 120; //for Edit/Delete buttons on the dialog box pop-up.
 	public static final int SWATCH_STEP = 23;
-	public static final int BUTTON_HEIGHT = art("BUTTON_HEIGHT", 14);
+	public static final int BUTTON_HEIGHT = 14;
 	public static final int DIALOG_DIM = 0x80000000;	// aesthetic dimming of the manager behind the dialog panel, to keep it in focus
 
 	// the Mail section's two pages

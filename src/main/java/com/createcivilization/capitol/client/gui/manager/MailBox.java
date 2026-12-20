@@ -92,11 +92,6 @@ final class MailBox extends ManagerWidget {
 	}
 
 	@Override
-	public boolean focusable() {
-		return true;
-	}
-
-	@Override
 	public @Nullable Component narration() {
 		return Component.literal(mail.subject());
 	}

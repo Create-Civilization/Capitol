@@ -465,7 +465,7 @@ public class CapitolManagerMenu extends SmartScreen {
 		// a pressed row may have rebuilt the page; the list that came back takes the keyboard again
 		if (refocusList != null) {
 			for (Interactable interactable : getInteractableList()) {
-				if (interactable instanceof ListCursor cursor && cursor.id.equals(refocusList)) focusItem(cursor);
+				if (interactable instanceof Scrollbar bar && refocusList.equals(bar.id)) focusItem(bar);
 			}
 			refocusList = null;
 		}
@@ -583,8 +583,7 @@ public class CapitolManagerMenu extends SmartScreen {
 
 	// Adds a list's scroll bar together with the keyboard cursor that walks its rows
 	void addList(String id, Scrollbar bar, int rowX, int rowHeight) {
-		addInteractable(bar);
-		addInteractable(new ListCursor(this, id, bar, rowX, rowHeight));
+		addInteractable(bar.rows(id, rowX, rowHeight));
 	}
 
 	// A list's scroll bar, parked against the right of the page's own row band
@@ -657,15 +656,12 @@ public class CapitolManagerMenu extends SmartScreen {
 	}
 
 	// The team's members in name order, before any page's own filter is applied
-	private final Cached<List<S2CTeamDirectory.MemberRow>> sortedMembers = new Cached<>();
-	private final Cached<List<SubClaimSummary>> shownSubClaims = new Cached<>();
-
 	List<S2CTeamDirectory.MemberRow> directoryMembers() {
 		S2CTeamDirectory directory = ClientTeamDirectoryCache.directory();
 		if (directory == null) return List.of();
-		return sortedMembers.get(() -> directory.members().stream()
+		return directory.members().stream()
 			.sorted(Comparator.comparing(member -> member.name().toLowerCase(Locale.ROOT)))
-			.toList(), directory);
+			.toList();
 	}
 
 	// the team's custom sub-tabs, in the server's order
@@ -696,11 +692,6 @@ public class CapitolManagerMenu extends SmartScreen {
 		if (openSubTab < 0) return List.of();
 		S2CSubClaimsPage page = ClientSubClaimCache.lastPage();
 		if (page == null) return List.of();
-		return shownSubClaims.get(() -> filterSubClaims(page), page, ClientTeamDirectoryCache.directory(),
-			openSubTab, searchField().getValue());
-	}
-
-	private List<SubClaimSummary> filterSubClaims(S2CSubClaimsPage page) {
 		List<SubClaimSummary> scoped = page.subClaims();
 		if (openSubTab == SUBTAB_MINE) {
 			UUID self = Minecraft.getInstance().player == null ? null : Minecraft.getInstance().player.getUUID();

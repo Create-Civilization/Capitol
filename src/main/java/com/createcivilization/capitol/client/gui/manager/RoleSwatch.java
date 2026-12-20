@@ -63,9 +63,4 @@ final class RoleSwatch extends ManagerWidget {
 	public @Nullable Component tooltip() {
 		return Component.translatable("screen.capitol.manager.roles.colour." + index);
 	}
-
-	@Override
-	public boolean focusable() {
-		return true;
-	}
 }

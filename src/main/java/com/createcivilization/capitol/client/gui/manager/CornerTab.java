@@ -96,11 +96,6 @@ final class CornerTab extends ManagerWidget {
 	}
 
 	@Override
-	public boolean focusable() {
-		return true;
-	}
-
-	@Override
 	public @Nullable Component narration() {
 		return label;
 	}
