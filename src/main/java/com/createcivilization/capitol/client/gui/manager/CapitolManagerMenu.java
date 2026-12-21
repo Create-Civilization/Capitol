@@ -112,6 +112,10 @@ public class CapitolManagerMenu extends SmartScreen {
 	boolean deleteConfirm;
 	@Nullable
 	PaperField dialogName;
+	// The popup asking the viewer to confirm an action that cannot be taken back, or null
+	@Nullable
+	ConfirmDialog confirm;
+
 	// The field to focus once the click that opened its dialog has finished handing itself over
 	@Nullable
 	Interactable pendingFocus;
@@ -120,9 +124,10 @@ public class CapitolManagerMenu extends SmartScreen {
 	final Scroll subClaimScroll = new Scroll();
 
 	final TeamSection teamSection = new TeamSection(this);
+	final MembersSection membersSection = new MembersSection(this);
 	final MailSection mailSection = new MailSection(this);
 	final RolesSection rolesSection = new RolesSection(this);
-	final SubClaimPanel claimPanel = new SubClaimPanel(this);
+	final SubClaimsSection subClaimsSection = new SubClaimsSection(this);
 
 	public CapitolManagerMenu() {
 		super(Component.translatable("screen.capitol.manager.title"));
@@ -172,42 +177,54 @@ public class CapitolManagerMenu extends SmartScreen {
 		getInteractableList().clear();
 		for (Section section : sections) addInteractable(new RibbonTab(this, section));
 
-		if (selected == Section.MAIL) {
-			mailSection.addMailTabs();
-			mailSection.addMailPage();
+		// the popup is modal: nothing on the page behind it takes a click
+		if (confirm != null) {
+			addInteractable(confirm);
+			if (confirm.field != null) addField(confirm.field);
 			return;
 		}
 
-		if (selected == Section.SUBCLAIMS) {
-			builtTabCount = subTabs().size();
-			addSubTabs();
-			requestSubClaims();
-			if (dialogOpen) {
-				// the dialog is modal while it is up, so nothing else on the page takes a click. The field
-				// steps out for the delete confirmation, where only the two buttons belong.
-				addInteractable(new SubTabDialog(this));
-				if (dialogName != null && !deleteConfirm) {
-					dialogName.init(this);
-					addInteractable(dialogName);
-				}
-				return;
-			}
-			// an open sub-claim takes over the right of the page
-			if (claimPanel.openSubClaim != null) {
-				claimPanel.addPanel();
-				return;
-			}
-			addList("subs", railScrollbar(subClaimScroll, () -> subClaims().size()), rowLeft(), BAR_HEIGHT);
-		} else if (selected == Section.ROLES) {
-			rolesSection.addRolePage();
-			return;
-		} else if (selected == Section.TEAM) {
-			if (!teamSection.addPage()) return;
-		} else {
+		if (selected == null) return;
+		if (selected != Section.SUBCLAIMS) {
+			page().addPage();
 			return;
 		}
 
+		// the sub-claim tabs and list are the screen's own; an open sub-claim's panel is its section's
+		builtTabCount = subTabs().size();
+		addSubTabs();
+		requestSubClaims();
+		if (dialogOpen) {
+			// the dialog is modal while it is up, so nothing else on the page takes a click. The field
+			// steps out for the delete confirmation, where only the two buttons belong.
+			addInteractable(new SubTabDialog(this));
+			if (dialogName != null && !deleteConfirm) {
+				dialogName.init(this);
+				addInteractable(dialogName);
+			}
+			return;
+		}
+		if (subClaimsSection.openSubClaim != null) {
+			subClaimsSection.addPage();
+			return;
+		}
+		addList("subs", railScrollbar(subClaimScroll, () -> subClaims().size()), rowLeft(), BAR_HEIGHT);
 		addField(searchField());
+	}
+
+	// A note in the page's own ink: wrapped to the row width, clear of the border, and kept above the page's
+	// bottom edge (what does not fit is left off rather than drawn over it)
+	void note(GuiGraphics guiGraphics, String key, int y) {
+		note(guiGraphics, Component.translatable(key), y, SEARCH_INK);
+	}
+
+	void note(GuiGraphics guiGraphics, Component text, int y, int ink) {
+		int top = this.topPos + y + 3;
+		int room = Math.max(1, (this.topPos + PAGE_HEIGHT - PAGE_INSET - top) / PROMPT_LINE_PITCH);
+		List<String> lines = wrapAll(text.getString(), ROW_WIDTH - 2 * TEXT_INSET);
+		for (int i = 0; i < Math.min(room, lines.size()); i++) {
+			guiGraphics.drawString(this.font, lines.get(i), rowLeft() + TEXT_INSET, top + i * PROMPT_LINE_PITCH, ink, false);
+		}
 	}
 
 	// One chip of the panel's control line, as wide as its own label needs
@@ -226,9 +243,22 @@ public class CapitolManagerMenu extends SmartScreen {
 			y + (BUTTON_HEIGHT - font.lineHeight) / 2 + 1, live ? SEARCH_INK : MUTED_INK, false);
 	}
 
+	void openConfirm(ConfirmDialog dialog) {
+		confirm = dialog;
+		rebuild();
+		pendingFocus = dialog.field;
+	}
+
+	void closeConfirm() {
+		confirm = null;
+		lastClick = null;
+		pendingFocus = null;
+		rebuild();
+	}
+
 	// Whether a dialog or the panel's own prompt is covering the page, which makes the page modal
 	boolean modalOpen() {
-		return dialogOpen || rolesSection.roleDialogOpen || claimPanel.prompt != null;
+		return dialogOpen || rolesSection.roleDialogOpen || subClaimsSection.prompt != null || confirm != null;
 	}
 
 	// Whether the viewer leads the team, which the snapshot's own member rows carry
@@ -311,7 +341,7 @@ public class CapitolManagerMenu extends SmartScreen {
 		search.setValue("");
 		subClaimSearch.setValue("");
 		// the rows behind the panel are a different list now, so the panel closes with them
-		claimPanel.closeDetail();
+		subClaimsSection.closeDetail();
 		rebuild();
 	}
 
@@ -393,24 +423,13 @@ public class CapitolManagerMenu extends SmartScreen {
 		if (section == selected) return;
 		this.selected = section;
 		lastOpen = section;
-		// a panel belongs to the list it was opened from, so leaving the section closes it
-		claimPanel.closeDetail();
-		claimPanel.detailScroll.offset = 0;
-		// the mail reader covers its page the same way, so it closes with it
-		if (section != Section.MAIL) {
-			mailSection.openMail = null;
-			mailSection.mailBodyScroll.offset = 0;
+		// whatever page a section had open closes when it is left
+		subClaimsSection.reset();
+		for (ManagerSection other : List.of(mailSection, rolesSection, membersSection)) {
+			if (other != page()) other.reset();
 		}
 		// the sub-claim section lands on the team's list rather than a bare page of tabs
 		if (section == Section.SUBCLAIMS && openSubTab < 0) openSubTab = SUBTAB_ALL;
-		if (section != Section.ROLES) {
-			rolesSection.openRoleId = null;
-			rolesSection.rolePicking = false;
-			rolesSection.roleDeleteArmed = false;
-			rolesSection.roleDialogOpen = false;
-			rolesSection.roleDialogName = null;
-			rolesSection.roleName = null;
-		}
 		rebuild();
 	}
 
@@ -424,6 +443,10 @@ public class CapitolManagerMenu extends SmartScreen {
 			return true;
 		}
 		if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+			if (confirm != null) {
+				closeConfirm();
+				return true;
+			}
 			if (rolesSection.roleDialogOpen) {
 				rolesSection.closeRoleDialog();
 				return true;
@@ -436,8 +459,8 @@ public class CapitolManagerMenu extends SmartScreen {
 				closeDialog();
 				return true;
 			}
-			if (claimPanel.prompt != null) {
-				claimPanel.closePrompt();
+			if (subClaimsSection.prompt != null) {
+				subClaimsSection.closePrompt();
 				return true;
 			}
 			if (mailSection.openMail != null) {
@@ -475,26 +498,30 @@ public class CapitolManagerMenu extends SmartScreen {
 			lastClick = pendingFocus;
 			pendingFocus = null;
 		}
+		// a popup draws itself over the page, which is left bare behind it
+		if (confirm != null) return;
 		if (sections.isEmpty()) {
 			// no team, so no ribbons either: say why the page is bare
 			Component note = Component.translatable("screen.capitol.manager.no_team");
 			guiGraphics.drawString(this.font, note, this.leftPos + (PAGE_WIDTH - this.font.width(note)) / 2,
 				this.topPos + PAGE_HEIGHT / 2, LABEL_INK, true);
 		} else if (selected == Section.TEAM) {
-			teamSection.render(guiGraphics, rowAt(mouseX, mouseY));
+			teamSection.render(guiGraphics, mouseX, mouseY);
 		} else if (selected == Section.SUBCLAIMS) {
 			// a new tab arrives from the server, so the row follows the directory
 			if (subTabs().size() != builtTabCount) rebuild();
 			// a dialog or the panel's own prompt is modal
 			if (modalOpen()) return;
 			// the panel's own copy of a sub-claim's bits arrives after the row is clicked and it carries the per-player rows, so the panel is rebuilt once it lands
-			if (claimPanel.detailArrived()) rebuild();
+			if (subClaimsSection.detailArrived()) rebuild();
 			renderSubClaims(guiGraphics, subClaimScroll.shown(rowAt(mouseX, mouseY)));
-			if (claimPanel.openSubClaim != null) claimPanel.renderPanel(guiGraphics, mouseX, mouseY);
+			if (subClaimsSection.openSubClaim != null) subClaimsSection.render(guiGraphics, mouseX, mouseY);
+		} else if (selected == Section.MEMBERS) {
+			membersSection.render(guiGraphics, mouseX, mouseY);
 		} else if (selected == Section.ROLES) {
 			// the dialog dims the page and draws itself, so the list behind it is left bare
 			if (rolesSection.roleDialogOpen) return;
-			rolesSection.renderRoles(guiGraphics, mouseX, mouseY);
+			rolesSection.render(guiGraphics, mouseX, mouseY);
 		} else if (selected == Section.MAIL) {
 			// a pushed count belongs in the Inbox tab's tooltip, and a landed page belongs in the boxes
 			S2CInboxPage page = ClientMailCache.lastPage();
@@ -502,7 +529,7 @@ public class CapitolManagerMenu extends SmartScreen {
 				mailSection.shownMailPage = page;
 				rebuild();
 			}
-			mailSection.renderMail(guiGraphics, mailSection.mailTargetScroll.shown(rowAt(mouseX, mouseY)));
+			mailSection.render(guiGraphics, mouseX, mouseY);
 		}
 	}
 
@@ -533,7 +560,7 @@ public class CapitolManagerMenu extends SmartScreen {
 
 	// Whether the open section draws a row of corner tabs, which pushes its content a row down
 	boolean hasTabRow() {
-		return selected == Section.SUBCLAIMS || selected == Section.MAIL || teamSection.hasTabs();
+		return selected == Section.SUBCLAIMS || selected == Section.MAIL || selected == Section.MEMBERS || teamSection.hasTabs();
 	}
 
 	// Where the open section's field sits, and where its rows start
@@ -567,7 +594,7 @@ public class CapitolManagerMenu extends SmartScreen {
 
 	// How wide the open section's rows are drawn: a mere tip while a sub-claim's panel is up
 	int rowWidth() {
-		return selected == Section.SUBCLAIMS && claimPanel.openSubClaim != null ? TONGUE_WIDTH : ROW_WIDTH;
+		return selected == Section.SUBCLAIMS && subClaimsSection.openSubClaim != null ? TONGUE_WIDTH : ROW_WIDTH;
 	}
 
 	// Whether the mouse is over the open section's list rather than the panel or the ribbons
@@ -598,35 +625,23 @@ public class CapitolManagerMenu extends SmartScreen {
 		return super.mouseClicked(mouseX, mouseY, button);
 	}
 
-	// Answers a click on one of the page's own rows
+	// Answers a click on one of the open section's own rows
 	boolean clickPageRows(int x, int y) {
-		if (selected == Section.MAIL) return mailSection.clickMailRows(x, y);
-		if (selected == Section.ROLES) return rolesSection.clickRoleRows(x, y);
-		if (selected != Section.SUBCLAIMS) return false;
-		if (claimPanel.openSubClaim != null && claimPanel.canViewOpenSubClaim() && claimPanel.overPanelList(x, y)) {
-			int row = claimPanel.panelRowAt(x, y);
-			if (row >= 0) {
-				Long bits = claimPanel.toggleBits();
-				if (bits != null) {
-					claimPanel.togglePermission(claimPanel.PERMISSIONS.get(row), bits);
-					return true;
-				}
-				if (claimPanel.detailTab == DETAIL_TAB_PLAYERS && row < claimPanel.detailPlayers().size()) {
-					claimPanel.selectPlayer(claimPanel.detailPlayers().get(row).uuid());
-					return true;
-				}
-				if (claimPanel.detailTab == DETAIL_TAB_OTHER && claimPanel.otherStep == OTHER_TRANSFER && row < teamSection.members().size()) {
-					claimPanel.handOver(teamSection.members().get(row).uuid());
-					return true;
-				}
-			}
-		}
-		int rail = rowAt(x, y);
-		if (rail >= 0 && rail < subClaims().size()) {
-			claimPanel.toggleDetail(subClaims().get(rail));
-			return true;
-		}
-		return false;
+		ManagerSection page = page();
+		return page != null && page.clickRows(x, y);
+	}
+
+	// The open section, which the screen asks the same questions whichever it is
+	@Nullable
+	ManagerSection page() {
+		if (selected == null) return null;
+		return switch (selected) {
+			case TEAM -> teamSection;
+			case MEMBERS -> membersSection;
+			case ROLES -> rolesSection;
+			case MAIL -> mailSection;
+			case SUBCLAIMS -> subClaimsSection;
+		};
 	}
 
 	@Override
@@ -639,14 +654,8 @@ public class CapitolManagerMenu extends SmartScreen {
 	// The list the cursor is over, so the wheel moves the one being pointed at
 	@Nullable
 	Scroll scrollAt(int x, int y) {
-		if (selected == Section.ROLES) return rolesSection.roleScrollAt(x, y);
-		if (selected == Section.MAIL) {
-			if (mailSection.overMailReader(x, y)) return mailSection.mailBodyScroll;
-			return mailSection.overMailTargets(x, y) ? mailSection.mailTargetScroll : null;
-		}
-		if (claimPanel.canViewOpenSubClaim() && claimPanel.overPanelList(x, y)) return claimPanel.detailScroll;
-		if (!overList(x, y)) return null;
-		return selected == Section.SUBCLAIMS ? subClaimScroll : selected == Section.TEAM ? teamSection.scroll : null;
+		ManagerSection page = page();
+		return page == null ? null : page.scrollAt(x, y);
 	}
 
 	// The team's roles in hierarchy order, top first, exactly as the directory lists them
@@ -716,7 +725,7 @@ public class CapitolManagerMenu extends SmartScreen {
 	void renderSubClaims(GuiGraphics guiGraphics, int hovered) {
 		List<SubClaimSummary> rows = subClaims();
 		int x = rowLeft();
-		boolean tucked = claimPanel.openSubClaim != null;
+		boolean tucked = subClaimsSection.openSubClaim != null;
 		int visible = visibleRows(listY(), BAR_PITCH);
 		subClaimScroll.clamp(rows.size(), visible);
 		int top = this.topPos + listY();
@@ -724,9 +733,7 @@ public class CapitolManagerMenu extends SmartScreen {
 		if (rows.isEmpty()) {
 			// a tucked list says nothing: the note would land across the panel the tip made room for
 			if (tucked) return;
-			Component note = Component.translatable("screen.capitol.manager.subtab.empty");
-			guiGraphics.drawString(this.font, note, x + (ROW_WIDTH - this.font.width(note)) / 2,
-				top, SEARCH_INK, false);
+			note(guiGraphics, "screen.capitol.manager.subtab.empty", listY());
 			return;
 		}
 
@@ -769,9 +776,14 @@ public class CapitolManagerMenu extends SmartScreen {
 
 	// A dialog's one field: the page's paper recess, sized to the panel it sits in
 	PaperField dialogField(String placeholderKey, int maxLength) {
+		return dialogField(placeholderKey, maxLength, PROMPT_ROW_Y);
+	}
+
+	// The same, lower down the panel, for a dialog that has lines of text above its field
+	PaperField dialogField(String placeholderKey, int maxLength, int rowY) {
 		return new PaperField(this, placeholderKey, maxLength,
 			() -> leftPos + (PAGE_WIDTH - DIALOG_WIDTH) / 2 + 4,
-			() -> topPos + DIALOG_TOP + PROMPT_ROW_Y,
+			() -> topPos + DIALOG_TOP + rowY,
 			DIALOG_WIDTH - 8);
 	}
 

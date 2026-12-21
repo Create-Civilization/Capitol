@@ -27,9 +27,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-final class SubClaimPanel extends ManagerSection {
+final class SubClaimsSection extends ManagerSection {
 
-	SubClaimPanel(CapitolManagerMenu m) {
+	SubClaimsSection(CapitolManagerMenu m) {
 		super(m);
 	}
 
@@ -57,7 +57,8 @@ final class SubClaimPanel extends ManagerSection {
 	final Scroll detailScroll = new Scroll();
 
 	// The panel's own controls, all that answers a click
-	void addPanel() {
+	@Override
+	void addPage() {
 		if (prompt != null) {
 			// the modal covers the panel, so nothing behind it takes a click and its field stands alone
 			m.addInteractable(new DetailDialog(m, prompt));
@@ -273,6 +274,49 @@ final class SubClaimPanel extends ManagerSection {
 		closeDetail();
 	}
 
+	// leaving the section closes the panel, which belongs to the list it was opened from
+	@Override
+	void reset() {
+		closeDetail();
+		detailScroll.offset = 0;
+	}
+
+	// a click on the open panel's rows, or on a row of the list beside it
+	@Override
+	boolean clickRows(int x, int y) {
+		if (openSubClaim != null && canViewOpenSubClaim() && overPanelList(x, y)) {
+			int row = panelRowAt(x, y);
+			if (row >= 0) {
+				Long bits = toggleBits();
+				if (bits != null) {
+					togglePermission(PERMISSIONS.get(row), bits);
+					return true;
+				}
+				if (detailTab == DETAIL_TAB_PLAYERS && row < detailPlayers().size()) {
+					selectPlayer(detailPlayers().get(row).uuid());
+					return true;
+				}
+				if (detailTab == DETAIL_TAB_OTHER && otherStep == OTHER_TRANSFER && row < m.teamSection.members().size()) {
+					handOver(m.teamSection.members().get(row).uuid());
+					return true;
+				}
+			}
+		}
+		int rail = m.rowAt(x, y);
+		if (rail >= 0 && rail < m.subClaims().size()) {
+			toggleDetail(m.subClaims().get(rail));
+			return true;
+		}
+		return false;
+	}
+
+	@Override
+	@Nullable
+	Scroll scrollAt(int x, int y) {
+		if (canViewOpenSubClaim() && overPanelList(x, y)) return detailScroll;
+		return m.overList(x, y) ? m.subClaimScroll : null;
+	}
+
 	// Closes the panel and forgets the sub-claim it was showing
 	void closeDetail() {
 		openSubClaim = null;
@@ -409,7 +453,8 @@ final class SubClaimPanel extends ManagerSection {
 	// the open sub-claim's panel
 
 	// The panel: its ink frame, then either the header with the open tab's rows, or
-	void renderPanel(GuiGraphics guiGraphics, int mouseX, int mouseY) {
+	@Override
+	void render(GuiGraphics guiGraphics, int mouseX, int mouseY) {
 		// the list is refreshed now and then, so the panel re-reads its own row before drawing it
 		syncOpenSubClaim();
 		SubClaimSummary row = openSubClaim;

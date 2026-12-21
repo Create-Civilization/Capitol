@@ -60,6 +60,9 @@ public final class ManagerSheet {
 
 	// Where a page's content starts: just under the open ribbon; and where it starts under a row of corner tabs
 
+	// How far in from a row's left edge the page's own text starts, so it clears the page's border line
+	public static final int TEXT_INSET = 3;
+
 	// The least gap left between the page and the screen's edge before the page is drawn smaller
 	public static final int SCREEN_MARGIN = 2;
 
@@ -184,6 +187,9 @@ public final class ManagerSheet {
 	public static final int TEAM_TAB_MEMBERS = 0;
 	public static final int TEAM_TAB_TEAM = 1;
 	public static final int TEAM_TAB_CLAIMS = 2;
+	// The Members section's two tabs: the people, and the invitations waiting on an answer.
+	public static final int MEMBERS_TAB_MEMBERS = 0;
+	public static final int MEMBERS_TAB_INVITES = 1;
 	// The Mail section's two fixed tabs; fixed for everyone.
 	public static final int MAIL_TAB_INBOX = 0;
 	public static final int MAIL_TAB_SEND = 1;
