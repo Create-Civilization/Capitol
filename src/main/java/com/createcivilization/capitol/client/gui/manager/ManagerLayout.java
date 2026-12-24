@@ -24,9 +24,4 @@ public final class ManagerLayout {
 	public static boolean inside(int x, int y, int boxX, int boxY, int width, int height) {
 		return x >= boxX && x < boxX + width && y >= boxY && y < boxY + height;
 	}
-
-	// how many rows of one pitch fit between two lines
-	public static int rowsBetween(int topY, int bottomY, int pitch) {
-		return Math.max(0, (bottomY - topY) / pitch);
-	}
 }

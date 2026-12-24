@@ -9,7 +9,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 import static com.createcivilization.capitol.client.gui.manager.ManagerText.*;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 //the "add-sub-tab" dialog
 

@@ -6,7 +6,6 @@ import net.minecraft.network.chat.Component;
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 import static com.createcivilization.capitol.client.gui.manager.ManagerText.*;
 import java.util.List;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // The panel's one modal: a title, at most one field, and its two buttons over a dimmed page
 final class DetailDialog extends ManagerDialog {
@@ -35,7 +34,7 @@ final class DetailDialog extends ManagerDialog {
 		boolean deleting = asking == Prompt.DELETE_CLAIM;
 		Component ask = Component.translatable(
 			"screen.capitol.manager.panel." + (deleting ? "delete_ask" : "remove_ask"),
-			deleting ? (m.claimPanel.openSubClaim == null ? "" : m.claimPanel.openSubClaim.name()) : m.claimPanel.detailPlayerName());
+			deleting ? (m.subClaimsSection.openSubClaim == null ? "" : m.subClaimsSection.openSubClaim.name()) : m.subClaimsSection.detailPlayerName());
 		return wrap(ask.getString(), DIALOG_WIDTH - 8);
 	}
 
@@ -50,24 +49,24 @@ final class DetailDialog extends ManagerDialog {
 
 	// The primary chip is live as soon as there is something to send
 	boolean ready() {
-		return !asking.asksForText() || (m.claimPanel.promptField != null && !m.claimPanel.promptField.getValue().trim().isEmpty());
+		return !asking.asksForText() || (m.subClaimsSection.promptField != null && !m.subClaimsSection.promptField.getValue().trim().isEmpty());
 	}
 
 	@Override
 	void onPrimary() {
-		m.claimPanel.submitPrompt();
+		m.subClaimsSection.submitPrompt();
 	}
 
 	@Override
 	void onCancel() {
-		m.claimPanel.closePrompt();
+		m.subClaimsSection.closePrompt();
 	}
 
 	@Override
 	public void render(GuiGraphics guiGraphics) {
 		drawBackdrop(guiGraphics);
 		drawTitle(guiGraphics, asking.titleKey());
-		PaperField field = m.claimPanel.promptField;
+		PaperField field = m.subClaimsSection.promptField;
 		if (asking.asksForText() && field != null) {
 			drawFieldRing(guiGraphics, field.getX(), field.getY(), field.getBlit().getBlitWidth());
 		} else {

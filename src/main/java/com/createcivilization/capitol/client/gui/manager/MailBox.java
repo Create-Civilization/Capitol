@@ -9,16 +9,13 @@ import org.jetbrains.annotations.Nullable;
 
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 import static com.createcivilization.capitol.client.gui.manager.ManagerText.*;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // One inbox message: a rounded paper box carrying its subject and unread dot
-final class MailBox implements Interactable {
+final class MailBox extends ManagerWidget {
 	final CapitolManagerMenu m;
 
 	final int index;
 	final MailSummary mail;
-	boolean hovered;
-
 	MailBox(CapitolManagerMenu m, int index, MailSummary mail) {
 		this.m = m;
 		this.index = index;
@@ -35,28 +32,7 @@ final class MailBox implements Interactable {
 		return m.topPos + MAIL_TOP + index * (INBOX_BOX_HEIGHT + INBOX_GAP);
 	}
 
-	@Override
-	public void setX(int x) {
-	}
-
-	@Override
-	public void setY(int y) {
-	}
-
 	// the page is rebuilt around the cache, so the boxes have no hidden state to keep
-	@Override
-	public void hide() {
-	}
-
-	@Override
-	public void show() {
-	}
-
-	@Override
-	public boolean isHidden() {
-		return false;
-	}
-
 	@Override
 	public BoundingBox getBoundingBox() {
 		int x = getX();
@@ -70,7 +46,7 @@ final class MailBox implements Interactable {
 		int y = getY();
 		int right = x + INBOX_WIDTH;
 		int bottom = y + INBOX_BOX_HEIGHT;
-		int fill = hovered ? 0xFFFFF6DD : SEARCH_FILL;
+		int fill = hovered ? PAPER_WARM : SEARCH_FILL;
 		int edge = hovered ? SEARCH_INK : SEARCH_EDGE;
 
 		// the paper is inset at the corners, so the rim reads as a curved outline
@@ -103,11 +79,6 @@ final class MailBox implements Interactable {
 	}
 
 	@Override
-	public void hoverLeave(int x, int y) {
-		hovered = false;
-	}
-
-	@Override
 	public Interactable clickStart(int x, int y) {
 		if (m.modalOpen()) return null;
 		m.mailSection.toggleMail(mail);
@@ -118,11 +89,6 @@ final class MailBox implements Interactable {
 	public @Nullable Component tooltip() {
 		return m.modalOpen() ? null
 			: Component.translatable("screen.capitol.manager.mail.from", m.mailSection.mailSender(mail));
-	}
-
-	@Override
-	public boolean focusable() {
-		return true;
 	}
 
 	@Override

@@ -1,9 +1,6 @@
 package com.createcivilization.capitol.client.gui.manager;
 
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 import java.util.Locale;
-
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // What the panel's modal is asking for: a username, a new name, or a confirmation
 enum Prompt {

@@ -8,16 +8,13 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // One chip of a role's five colours; the chosen one is ringed and lifted, like the sub-tab dialog
-final class RoleSwatch implements Interactable {
+final class RoleSwatch extends ManagerWidget {
 	final CapitolManagerMenu m;
 
 	final int index;
 	final S2CTeamDirectory.RoleRow role;
-	boolean hovered;
-
 	RoleSwatch(CapitolManagerMenu m, int index, S2CTeamDirectory.RoleRow role) {
 		this.m = m;
 		this.index = index;
@@ -39,27 +36,6 @@ final class RoleSwatch implements Interactable {
 	}
 
 	@Override
-	public void setX(int x) {
-	}
-
-	@Override
-	public void setY(int y) {
-	}
-
-	@Override
-	public void hide() {
-	}
-
-	@Override
-	public void show() {
-	}
-
-	@Override
-	public boolean isHidden() {
-		return false;
-	}
-
-	@Override
 	public BoundingBox getBoundingBox() {
 		int x = getX();
 		int y = m.topPos + ROLE_SWATCH_Y;
@@ -77,16 +53,6 @@ final class RoleSwatch implements Interactable {
 	}
 
 	@Override
-	public void hovered(int x, int y) {
-		hovered = true;
-	}
-
-	@Override
-	public void hoverLeave(int x, int y) {
-		hovered = false;
-	}
-
-	@Override
 	public Interactable clickStart(int x, int y) {
 		if (m.modalOpen()) return null;
 		m.rolesSection.setRoleColour(role, index);
@@ -96,10 +62,5 @@ final class RoleSwatch implements Interactable {
 	@Override
 	public @Nullable Component tooltip() {
 		return Component.translatable("screen.capitol.manager.roles.colour." + index);
-	}
-
-	@Override
-	public boolean focusable() {
-		return true;
 	}
 }

@@ -58,6 +58,14 @@ public final class ManagerSheet {
 	//The page's own border lines sit 2px in, so content starts just inside them.
 	public static final int PAGE_INSET = 5;
 
+	// Where a page's content starts: just under the open ribbon; and where it starts under a row of corner tabs
+
+	// How far in from a row's left edge the page's own text starts, so it clears the page's border line
+	public static final int TEXT_INSET = 3;
+
+	// The least gap left between the page and the screen's edge before the page is drawn smaller
+	public static final int SCREEN_MARGIN = 2;
+
 	// the sheet's colours, indexed 0..4
 
 	// one index per colour for whole sheet: verticals at column 151+19i and horizontal
@@ -84,6 +92,9 @@ public final class ManagerSheet {
 	 * hanging ribbon grows downward and a horizontal one grows to the right.
 	 */
 	public static final int HOVER_DROP = 3;
+
+	// Where a page's content starts: just under the open ribbon, and under a row of corner tabs after that.
+	public static final int PAGE_TOP = LARGE_H + 7;
 
 	public static final int LABEL_INK = 0xFFFFFF;
 
@@ -117,6 +128,24 @@ public final class ManagerSheet {
 	// Pale ink for a row the viewer may read but not act on
 	public static final int MUTED_INK = 0xFF8A8578;
 
+	// The paper tints: a chip that is not ready, and one the mouse is resting on
+	public static final int PAPER_DIM = 0xFFE4D9BE;
+	public static final int PAPER_WARM = 0xFFFFF6DD;
+
+	// An ink-ringed box with a face of the given paper
+	public static void paperBox(GuiGraphics guiGraphics, int x, int y, int width, int height, int face) {
+		guiGraphics.fill(x, y, x + width, y + height, SEARCH_EDGE);
+		guiGraphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, face);
+	}
+
+	// A one-pixel ink frame just inside the box, leaving what is inside it alone
+	public static void inkFrame(GuiGraphics guiGraphics, int left, int top, int right, int bottom) {
+		guiGraphics.fill(left, top, right, top + 1, SEARCH_EDGE);
+		guiGraphics.fill(left, bottom - 1, right, bottom, SEARCH_EDGE);
+		guiGraphics.fill(left, top, left + 1, bottom, SEARCH_EDGE);
+		guiGraphics.fill(right - 1, top, right, bottom, SEARCH_EDGE);
+	}
+
 	// The green a picked box fills with, so a ticked row reads at a glance
 	public static final int TICK_GREEN = 0xFF4E9A3C;
 
@@ -146,6 +175,7 @@ public final class ManagerSheet {
 	public static final int CAP_ART_PITCH = art("CAP_ART_PITCH", 14);
 	public static final int CAP_WIDTH = art("CAP_WIDTH", 29);
 	public static final int CAP_HEIGHT = art("CAP_HEIGHT", 13);
+	public static final int TAB_ROW_BOTTOM = PAGE_TOP + CAP_HEIGHT + ROW_GAP;
 	public static final int CAP_STEP = 22;		// How far apart two tabs start.
 	public static final int CAP_LIFT = 3;		// How far an open tab extends
 	// The Sub-claim section's two default tabs, black for team's and gold for your own.
@@ -157,6 +187,9 @@ public final class ManagerSheet {
 	public static final int TEAM_TAB_MEMBERS = 0;
 	public static final int TEAM_TAB_TEAM = 1;
 	public static final int TEAM_TAB_CLAIMS = 2;
+	// The Members section's two tabs: the people, and the invitations waiting on an answer.
+	public static final int MEMBERS_TAB_MEMBERS = 0;
+	public static final int MEMBERS_TAB_INVITES = 1;
 	// The Mail section's two fixed tabs; fixed for everyone.
 	public static final int MAIL_TAB_INBOX = 0;
 	public static final int MAIL_TAB_SEND = 1;
@@ -174,7 +207,7 @@ public final class ManagerSheet {
 	public static final int TONGUE_WIDTH = art("TONGUE_WIDTH", 15);
 
 	// The panel's first content row, under the sub-tab row, and where its own tabs and list sit
-	public static final int DETAIL_TOP = LARGE_H + 7 + CAP_HEIGHT + ROW_GAP;
+	public static final int DETAIL_TOP = TAB_ROW_BOTTOM;
 	public static final int DETAIL_TABS_Y = DETAIL_TOP + 40;
 	public static final int DETAIL_LIST_Y = DETAIL_TABS_Y + CAP_HEIGHT + ROW_GAP + 1;
 
@@ -248,7 +281,7 @@ public final class ManagerSheet {
 	// the Mail section's two pages
 
 	// The row under the mail tabs: the inbox boxes start here and fill the page
-	public static final int MAIL_TOP = LARGE_H + 7 + CAP_HEIGHT + ROW_GAP;
+	public static final int MAIL_TOP = TAB_ROW_BOTTOM;
 
 	// The inbox's boxes: one per mail, filling the page inside its border under the tabs
 	public static final int INBOX_LEFT = PAGE_INSET;
@@ -289,7 +322,7 @@ public final class ManagerSheet {
 	// the Roles section
 
 	// The role list starts under the open ribbon, since the page carries no field of its own
-	public static final int ROLE_TOP = LARGE_H + 7;
+	public static final int ROLE_TOP = PAGE_TOP;
 
 	// Where the role page's content stops, leaving its scroll bar its own column
 	public static final int ROLE_RIGHT = PAGE_WIDTH - PAGE_INSET - SCROLLBAR_WIDTH - 1;

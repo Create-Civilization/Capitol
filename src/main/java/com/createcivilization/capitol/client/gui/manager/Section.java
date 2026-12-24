@@ -4,9 +4,6 @@ import com.createcivilization.capitol.common.data.Permission;
 import net.minecraft.network.chat.Component;
 
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
-
-//the sections
 
 /**
  * One hanging ribbon. Declaration order is the column order, which puts the "Team" in the middle
