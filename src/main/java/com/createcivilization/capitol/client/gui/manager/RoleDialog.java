@@ -6,7 +6,6 @@ import net.minecraft.network.chat.Component;
 
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 import static com.createcivilization.capitol.client.gui.manager.ManagerText.*;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // The dialog that makes a role: a name, one of five colours, and Add/Cancel over a dimmed page
 final class RoleDialog extends ManagerDialog {

@@ -61,6 +61,16 @@ public interface Interactable {
 		return false;
 	}
 
+	// Lets the focused item take a key before the screen moves focus; true means it was used
+	default boolean keyFocused(int keyCode, int modifiers) {
+		return false;
+	}
+
+	// Whether the screen outlines this box while it has focus (a list draws its own cursor instead)
+	default boolean outlined() {
+		return true;
+	}
+
 	// What a screen reader is told while this has focus
 	default @Nullable Component narration() {
 		return tooltip();

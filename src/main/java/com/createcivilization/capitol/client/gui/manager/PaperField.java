@@ -7,7 +7,6 @@ import net.minecraft.network.chat.Component;
 import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 import static com.createcivilization.capitol.client.gui.manager.ManagerText.*;
 import java.util.function.IntSupplier;
-import static com.createcivilization.capitol.client.gui.manager.ManagerSheet.*;
 
 // A paper recess in the page, used by every field the Manager GUI has
 final class PaperField extends TextInputInteractable {
@@ -61,8 +60,7 @@ final class PaperField extends TextInputInteractable {
 		int fieldX = getX();
 		int fieldY = getY();
 		// a one-pixel ink frame around a lighter parchment, so it sits in the page's theme
-		guiGraphics.fill(fieldX, fieldY, fieldX + width, fieldY + height, SEARCH_EDGE);
-		guiGraphics.fill(fieldX + 1, fieldY + 1, fieldX + width - 1, fieldY + height - 1, SEARCH_FILL);
+		paperBox(guiGraphics, fieldX, fieldY, width, height, SEARCH_FILL);
 		if (lines == 1) {
 			super.render(guiGraphics);
 			return;

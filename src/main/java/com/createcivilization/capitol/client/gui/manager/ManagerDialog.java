@@ -56,8 +56,7 @@ abstract class ManagerDialog implements Interactable {
 		guiGraphics.fill(m.leftPos, m.topPos, m.leftPos + PAGE_WIDTH, m.topPos + PAGE_HEIGHT, DIALOG_DIM);
 		int x = panelX();
 		int y = panelY();
-		guiGraphics.fill(x, y, x + DIALOG_WIDTH, y + dialogHeight(), SEARCH_EDGE);
-		guiGraphics.fill(x + 1, y + 1, x + DIALOG_WIDTH - 1, y + dialogHeight() - 1, SEARCH_FILL);
+		paperBox(guiGraphics, x, y, DIALOG_WIDTH, dialogHeight(), SEARCH_FILL);
 	}
 
 	// a line of the panel's own ink, centred across it
